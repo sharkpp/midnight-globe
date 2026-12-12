@@ -1,0 +1,1526 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MIDNIGHT GLOBE — 世界の0時カウントダウン</title>
+<meta name="description" content="地球を回しながら、世界中のタイムゾーンの0時をカウントダウンするサイバーなウェブアプリ">
+<style>
+:root {
+  --accent: #22d3ee;
+  --accent-2: #818cf8;
+  --accent-dim: rgba(34, 211, 238, 0.35);
+  --gold: #fbbf24;
+  --bg: #020617;
+  --panel: rgba(2, 12, 27, 0.72);
+  --panel-border: rgba(56, 189, 248, 0.28);
+  --text: #e2f3ff;
+  --muted: #7d9bb5;
+  --font: "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
+  --mono: "Cascadia Mono", "JetBrains Mono", Consolas, "SF Mono", monospace;
+}
+body[data-accent="magenta"] { --accent: #f0abfc; --accent-2: #fb7185; --accent-dim: rgba(240, 171, 252, 0.35); --panel-border: rgba(240, 171, 252, 0.3); }
+body[data-accent="green"] { --accent: #4ade80; --accent-2: #2dd4bf; --accent-dim: rgba(74, 222, 128, 0.35); --panel-border: rgba(74, 222, 128, 0.3); }
+body[data-accent="amber"] { --accent: #fbbf24; --accent-2: #fb923c; --accent-dim: rgba(251, 191, 36, 0.35); --panel-border: rgba(251, 191, 36, 0.3); }
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; }
+body {
+  background: radial-gradient(1200px 800px at 50% 42%, #0a1f3d 0%, var(--bg) 62%, #000 100%);
+  color: var(--text);
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+#globe, #fx { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#fx { pointer-events: none; z-index: 6; }
+#vignette {
+  position: fixed; inset: 0; pointer-events: none; z-index: 2;
+  background:
+    repeating-linear-gradient(0deg, rgba(255,255,255,0.014) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.55) 100%);
+}
+#flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 7; }
+
+.hud { position: fixed; z-index: 5; pointer-events: none; transition: opacity .45s ease; }
+body[data-ui="button"] .hud, body[data-ui="hidden"] .hud { opacity: 0; }
+body[data-ui="button"] .hud *, body[data-ui="hidden"] .hud * { pointer-events: none !important; }
+
+#hud-top {
+  top: 0; left: 0; right: 0;
+  display: flex; justify-content: space-between; align-items: flex-start;
+  padding: 18px 24px;
+}
+.brand { display: flex; gap: 14px; align-items: center; }
+.brand-mark {
+  width: 42px; height: 42px; border-radius: 50%;
+  border: 2px solid var(--accent);
+  background:
+    radial-gradient(circle at 35% 35%, var(--accent-dim), transparent 60%),
+    repeating-linear-gradient(90deg, transparent 0 9px, var(--accent-dim) 9px 10px);
+  box-shadow: 0 0 18px var(--accent-dim), inset 0 0 12px var(--accent-dim);
+}
+.brand h1 {
+  font-size: 22px; letter-spacing: 0.32em; font-weight: 700;
+  text-shadow: 0 0 14px var(--accent-dim);
+}
+.brand p { color: var(--muted); font-size: 12px; letter-spacing: 0.18em; margin-top: 2px; }
+.top-clock { text-align: right; }
+.top-clock-label { font-size: 10px; letter-spacing: 0.3em; color: var(--muted); }
+.top-clock-value {
+  font-family: var(--mono); font-size: 30px; font-weight: 600;
+  text-shadow: 0 0 16px var(--accent-dim); font-variant-numeric: tabular-nums;
+}
+.sync-status { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.sync-status.ok { color: var(--accent); }
+.sync-status.warn { color: var(--gold); }
+
+#hud-main { inset: 0; }
+.panel {
+  position: absolute; pointer-events: auto;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 14px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 0 0 1px rgba(0,0,0,.4), 0 12px 40px rgba(0,0,0,.5), inset 0 0 24px rgba(56,189,248,.05);
+  padding: 16px 18px;
+}
+.panel::before, .panel::after {
+  content: ""; position: absolute; width: 14px; height: 14px; pointer-events: none;
+}
+.panel::before { top: -1px; left: -1px; border-top: 2px solid var(--accent); border-left: 2px solid var(--accent); border-top-left-radius: 14px; }
+.panel::after { bottom: -1px; right: -1px; border-bottom: 2px solid var(--accent); border-right: 2px solid var(--accent); border-bottom-right-radius: 14px; }
+.panel-label {
+  font-size: 11px; letter-spacing: 0.3em; color: var(--muted);
+  display: flex; align-items: center; gap: 8px;
+}
+.panel-label-sub { letter-spacing: 0.05em; }
+.pulse-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+  box-shadow: 0 0 10px var(--accent); animation: pulse 1.6s ease-in-out infinite;
+}
+@keyframes pulse { 0%,100% { opacity: 1; transform: scale(1);} 50% { opacity: .35; transform: scale(.7);} }
+
+#next-panel { left: 24px; top: 50%; transform: translateY(-50%); width: 320px; }
+.next-offset {
+  margin-top: 10px; font-size: 15px; letter-spacing: 0.22em; color: var(--accent);
+  font-family: var(--mono);
+}
+.next-countdown {
+  font-family: var(--mono); font-size: 54px; font-weight: 700; line-height: 1.08;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 22px var(--accent-dim), 0 0 4px var(--accent-dim);
+}
+.next-countdown.urgent { color: #fff; text-shadow: 0 0 26px var(--accent), 0 0 6px var(--accent); }
+.next-date { color: var(--muted); font-size: 12.5px; margin: 4px 0 12px; }
+.new-year-badge {
+  display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px;
+  color: #1a1200; background: linear-gradient(90deg, var(--gold), #fde68a);
+  font-weight: 700; letter-spacing: 0.08em; box-shadow: 0 0 14px rgba(251,191,36,.55);
+}
+.city-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
+.city-card {
+  border: 1px solid var(--panel-border); border-radius: 10px; padding: 8px 10px;
+  background: linear-gradient(160deg, rgba(56,189,248,.10), rgba(2,12,27,.25));
+}
+.city-card .city-name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.city-card .city-time { font-family: var(--mono); font-size: 17px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.city-card .city-sub { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.next-after { margin-top: 12px; font-size: 12px; color: var(--muted); line-height: 1.7; }
+.next-after b { color: var(--text); font-weight: 600; }
+
+#tz-panel { right: 24px; top: 50%; transform: translateY(-50%); width: 330px; max-height: 76vh; display: flex; flex-direction: column; }
+#tz-panel[hidden] { display: none; }
+#tz-list { margin-top: 10px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--accent-dim) transparent; }
+#tz-list::-webkit-scrollbar { width: 5px; }
+#tz-list::-webkit-scrollbar-thumb { background: var(--accent-dim); border-radius: 3px; }
+.tz-row {
+  display: grid; grid-template-columns: 64px 1fr auto; gap: 10px; align-items: center;
+  padding: 7px 8px; border-radius: 9px; cursor: pointer; border: 1px solid transparent;
+}
+.tz-row:hover { background: rgba(56,189,248,.08); }
+.tz-row.next { border-color: var(--panel-border); background: linear-gradient(90deg, rgba(56,189,248,.16), transparent); }
+.tz-row.focused { border-color: var(--accent); box-shadow: 0 0 14px var(--accent-dim) inset; }
+.tz-offset { font-family: var(--mono); font-size: 12.5px; color: var(--accent); }
+.tz-cities { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tz-cities .more { color: var(--muted); font-size: 11px; }
+.tz-times { text-align: right; }
+.tz-now { font-family: var(--mono); font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.tz-until { font-family: var(--mono); font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tz-row.next .tz-until { color: var(--accent); }
+
+#hud-bottom {
+  bottom: 0; left: 0; right: 0; padding: 14px 24px;
+  display: flex; gap: 28px; align-items: center; justify-content: space-between;
+  font-size: 12px; color: var(--muted);
+}
+.bottom-item { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+#focus-status { color: var(--accent); letter-spacing: 0.08em; }
+.bottom-hint { letter-spacing: 0.12em; }
+
+#countdown-overlay, #celebration {
+  position: fixed; inset: 0; z-index: 8; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; padding: 24px;
+}
+#countdown-overlay[hidden], #celebration[hidden] { display: none; }
+#countdown-number {
+  font-family: var(--mono); font-weight: 800; line-height: 1;
+  font-size: min(38vh, 340px); color: #fff;
+  text-shadow: 0 0 40px var(--accent), 0 0 110px var(--accent-dim);
+}
+#countdown-number.tick { animation: tick .9s ease-out; }
+@keyframes tick { 0% { transform: scale(1.22); } 100% { transform: scale(1); } }
+#countdown-label { font-size: clamp(16px, 2.6vw, 26px); letter-spacing: 0.24em; color: var(--accent); margin-top: 6px; }
+.countdown-split, .celebration-split { margin-top: 20px; width: min(880px, 92vw); }
+.countdown-split .city-card, .celebration-split .city-card { background: rgba(2,12,27,.66); backdrop-filter: blur(6px); }
+#celebration-title {
+  font-family: var(--mono); font-weight: 800; line-height: 1.05;
+  font-size: min(24vh, 210px); color: #fff;
+  text-shadow: 0 0 44px var(--accent), 0 0 130px var(--accent-dim);
+  animation: celebrate-in .7s cubic-bezier(.2,1.6,.3,1);
+}
+#celebration.new-year #celebration-title {
+  font-size: min(15vh, 132px); letter-spacing: 0.04em;
+  background: linear-gradient(180deg, #fff7d6, var(--gold) 55%, #b45309);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  text-shadow: none; filter: drop-shadow(0 0 34px rgba(251,191,36,.65));
+}
+@keyframes celebrate-in { 0% { transform: scale(.4); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+#celebration-sub { font-size: clamp(15px, 2.4vw, 24px); letter-spacing: 0.2em; color: var(--text); margin-top: 10px; }
+
+#demo-banner {
+  position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 9;
+  display: flex; gap: 12px; align-items: center;
+  background: rgba(60, 36, 0, .85); border: 1px solid var(--gold); color: #fde68a;
+  padding: 8px 14px; border-radius: 999px; font-size: 13px;
+}
+#demo-banner[hidden] { display: none; }
+#demo-banner button {
+  background: var(--gold); color: #1a1200; border: 0; border-radius: 999px;
+  padding: 3px 12px; font-weight: 700; cursor: pointer;
+}
+
+#settings-button {
+  position: fixed; right: 18px; bottom: 18px; z-index: 10;
+  width: 46px; height: 46px; border-radius: 50%;
+  border: 1px solid var(--panel-border);
+  background: var(--panel); color: var(--accent); font-size: 21px; cursor: pointer;
+  backdrop-filter: blur(8px); box-shadow: 0 0 16px rgba(0,0,0,.5);
+  transition: opacity .35s ease, transform .35s ease;
+}
+#settings-button:hover { transform: rotate(40deg); box-shadow: 0 0 18px var(--accent-dim); }
+body[data-ui="full"] #settings-button { bottom: 54px; }
+body[data-ui="hidden"] #settings-button { opacity: 0; pointer-events: none; }
+body[data-ui="hidden"] #settings-button.reveal { opacity: .9; pointer-events: auto; }
+
+#settings {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 11; width: min(360px, 92vw);
+  background: rgba(3, 14, 30, .94); border-left: 1px solid var(--panel-border);
+  backdrop-filter: blur(14px); display: flex; flex-direction: column;
+  box-shadow: -20px 0 60px rgba(0,0,0,.6);
+}
+#settings[hidden] { display: none; }
+.settings-head {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 16px 18px; border-bottom: 1px solid var(--panel-border);
+}
+.settings-head h2 { font-size: 15px; letter-spacing: 0.34em; color: var(--accent); }
+#settings-close { background: none; border: 0; color: var(--text); font-size: 18px; cursor: pointer; }
+.settings-body { overflow-y: auto; padding: 14px 18px 28px; scrollbar-width: thin; }
+fieldset { border: 1px solid var(--panel-border); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; }
+legend { padding: 0 6px; font-size: 12px; letter-spacing: 0.22em; color: var(--accent); }
+label { display: block; font-size: 13.5px; margin: 10px 0; color: var(--text); }
+label .value { color: var(--accent); font-family: var(--mono); font-size: 12px; margin-left: 6px; }
+label.check { display: flex; gap: 9px; align-items: center; cursor: pointer; }
+select, input[type="range"] { width: 100%; margin-top: 6px; }
+select {
+  background: #061a30; color: var(--text); border: 1px solid var(--panel-border);
+  border-radius: 8px; padding: 8px 10px; font-size: 13.5px;
+}
+input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--accent); }
+input[type="range"] { accent-color: var(--accent); }
+.wide-button {
+  width: 100%; margin: 8px 0; padding: 10px; border-radius: 9px; cursor: pointer;
+  background: linear-gradient(90deg, rgba(56,189,248,.18), rgba(129,140,248,.18));
+  border: 1px solid var(--panel-border); color: var(--text); font-size: 13.5px;
+}
+.wide-button:hover { border-color: var(--accent); box-shadow: 0 0 12px var(--accent-dim); }
+.wide-button.danger { background: rgba(244,63,94,.12); border-color: rgba(244,63,94,.4); }
+.note { font-size: 11.5px; color: var(--muted); line-height: 1.7; margin-top: 8px; }
+.note code { font-family: var(--mono); color: var(--accent); }
+.sync-detail { font-size: 12px; color: var(--muted); line-height: 1.8; font-family: var(--mono); }
+
+@media (max-width: 1100px) {
+  #tz-panel { display: none; }
+  #next-panel { width: 288px; }
+  .next-countdown { font-size: 44px; }
+}
+@media (max-width: 640px) {
+  #hud-top { padding: 12px 14px; }
+  .brand h1 { font-size: 15px; }
+  .brand p { display: none; }
+  .top-clock-value { font-size: 20px; }
+  #next-panel { left: 12px; right: 12px; width: auto; top: auto; bottom: 64px; transform: none; }
+  .next-countdown { font-size: 40px; }
+  #hud-bottom { padding: 10px 14px; }
+  .bottom-hint { display: none; }
+}
+
+</style>
+</head>
+<body data-ui="full" data-accent="cyan">
+<canvas id="globe" aria-label="回転する地球"></canvas>
+<canvas id="fx" aria-hidden="true"></canvas>
+<div id="vignette" aria-hidden="true"></div>
+<div id="flash" aria-hidden="true"></div>
+
+<header id="hud-top" class="hud">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true"></div>
+    <div>
+      <h1>MIDNIGHT GLOBE</h1>
+      <p>世界の0時カウントダウン</p>
+    </div>
+  </div>
+  <div class="top-clock">
+    <div class="top-clock-label">CORRECTED UTC</div>
+    <div id="utc-clock" class="top-clock-value">--:--:--</div>
+    <div id="sync-status" class="sync-status">時刻同期中…</div>
+  </div>
+</header>
+
+<main id="hud-main" class="hud">
+  <section id="next-panel" class="panel" aria-live="off">
+    <div class="panel-label"><span class="pulse-dot"></span>NEXT MIDNIGHT</div>
+    <div id="next-offset" class="next-offset">UTC+9</div>
+    <div id="next-countdown" class="next-countdown">--:--:--</div>
+    <div id="next-date" class="next-date"></div>
+    <div id="next-cities" class="city-split"></div>
+    <div id="next-after" class="next-after"></div>
+  </section>
+
+  <section id="tz-panel" class="panel">
+    <div class="panel-label">TIME ZONES <span id="tz-count" class="panel-label-sub"></span></div>
+    <div id="tz-list" role="list"></div>
+  </section>
+</main>
+
+<footer id="hud-bottom" class="hud">
+  <div id="local-clock" class="bottom-item"></div>
+  <div id="focus-status" class="bottom-item"></div>
+  <div class="bottom-hint">S: 設定 / H: UI切替 / F: 全画面</div>
+</footer>
+
+<div id="countdown-overlay" hidden>
+  <div id="countdown-ring" aria-hidden="true"></div>
+  <div id="countdown-number">10</div>
+  <div id="countdown-label"></div>
+  <div id="countdown-cities" class="city-split countdown-split"></div>
+</div>
+
+<div id="celebration" hidden>
+  <div id="celebration-title">00:00</div>
+  <div id="celebration-sub"></div>
+  <div id="celebration-cities" class="city-split celebration-split"></div>
+</div>
+
+<div id="demo-banner" hidden>
+  <span>デモ表示中（実際の時刻ではありません）</span>
+  <button id="demo-exit" type="button">解除</button>
+</div>
+
+<button id="settings-button" type="button" aria-label="設定を開く" title="設定 (S)">⚙</button>
+
+<aside id="settings" hidden aria-label="設定">
+  <div class="settings-head">
+    <h2>SETTINGS</h2>
+    <button id="settings-close" type="button" aria-label="設定を閉じる">✕</button>
+  </div>
+  <div class="settings-body">
+    <fieldset>
+      <legend>表示</legend>
+      <label>UIモード
+        <select id="set-ui-mode">
+          <option value="full">フル表示</option>
+          <option value="button">ボタンのみ</option>
+          <option value="hidden">非表示（右下隅に寄せるとボタン表示）</option>
+        </select>
+      </label>
+      <label>アクセントカラー
+        <select id="set-accent">
+          <option value="cyan">シアン</option>
+          <option value="magenta">マゼンタ</option>
+          <option value="green">グリーン</option>
+          <option value="amber">アンバー</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="set-show-list"> タイムゾーン一覧を表示</label>
+      <label>一覧の並び順
+        <select id="set-list-sort">
+          <option value="soon">0時が近い順</option>
+          <option value="offset">UTCオフセット順</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="set-seconds"> 秒を表示</label>
+      <label class="check"><input type="checkbox" id="set-hour12"> 12時間表示</label>
+      <label class="check"><input type="checkbox" id="set-city-en"> 都市名を英語で表示</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>地球</legend>
+      <label>回転速度 <span class="value" id="val-rotation"></span>
+        <input type="range" id="set-rotation" min="0" max="10" step="0.1">
+      </label>
+      <label>傾き <span class="value" id="val-tilt"></span>
+        <input type="range" id="set-tilt" min="-40" max="40" step="1">
+      </label>
+      <label class="check"><input type="checkbox" id="set-graticule"> 緯度経度線を表示</label>
+      <label class="check"><input type="checkbox" id="set-terminator"> 昼夜の境目（太陽方向）を表示</label>
+      <label class="check"><input type="checkbox" id="set-auto-focus"> 0時が近づいたら地球を向ける</label>
+      <label>フォーカス開始（0時の何秒前）
+        <select id="set-focus-lead">
+          <option value="30">30秒前</option>
+          <option value="60">1分前</option>
+          <option value="120">2分前</option>
+          <option value="300">5分前</option>
+          <option value="600">10分前</option>
+        </select>
+      </label>
+    </fieldset>
+
+    <fieldset>
+      <legend>カウントダウン・演出</legend>
+      <label>大カウントダウン開始（秒前）
+        <select id="set-countdown-sec">
+          <option value="5">5秒</option>
+          <option value="10">10秒</option>
+          <option value="15">15秒</option>
+          <option value="30">30秒</option>
+        </select>
+      </label>
+      <label>演出の強さ
+        <select id="set-effects">
+          <option value="low">控えめ</option>
+          <option value="normal">通常</option>
+          <option value="max">最大</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="set-sound"> カウントダウン音・チャイム</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>時刻補正</legend>
+      <label>外部APIとの再同期
+        <select id="set-sync-interval">
+          <option value="0">最初だけ</option>
+          <option value="30">30秒ごと</option>
+          <option value="60">1分ごと</option>
+          <option value="300">5分ごと</option>
+        </select>
+      </label>
+      <div id="sync-detail" class="sync-detail">未同期</div>
+      <button id="sync-now" type="button" class="wide-button">今すぐ再同期</button>
+    </fieldset>
+
+    <fieldset>
+      <legend>演出テスト（デモ）</legend>
+      <button id="demo-midnight" type="button" class="wide-button">次の0時の12秒前へジャンプ</button>
+      <button id="demo-newyear" type="button" class="wide-button">新年の12秒前へジャンプ</button>
+      <p class="note">表示時刻だけをずらすデモです。実際の時計には影響しません。</p>
+    </fieldset>
+
+    <button id="settings-reset" type="button" class="wide-button danger">設定を初期化</button>
+    <p class="note">URLパラメータ: <code>?ui=button</code> / <code>?ui=hidden</code> で起動時のUIモードを指定できます（サイネージ用）。</p>
+  </div>
+</aside>
+
+<script>
+// Pure time logic shared by the browser app and the Node tests.
+// Loaded as a classic script in the browser (window.TimeCore) and via
+// require() in tests.
+(function (global) {
+  'use strict';
+
+  var DAY_MS = 86400000;
+
+  var formatters = {};
+  function formatter(tz) {
+    if (!formatters[tz]) {
+      formatters[tz] = new Intl.DateTimeFormat('en-US', {
+        timeZone: tz,
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+        hourCycle: 'h23'
+      });
+    }
+    return formatters[tz];
+  }
+
+  // Wall-clock parts of utcMs in the given IANA zone.
+  function zonedParts(tz, utcMs) {
+    var parts = formatter(tz).formatToParts(new Date(utcMs));
+    var out = {};
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i].type !== 'literal') out[parts[i].type] = Number(parts[i].value);
+    }
+    if (out.hour === 24) out.hour = 0; // some engines emit 24 at midnight
+    return out; // {year, month, day, hour, minute, second}
+  }
+
+  // UTC offset of the zone at utcMs, in minutes (e.g. Tokyo -> 540).
+  function offsetMinutesAt(tz, utcMs) {
+    var p = zonedParts(tz, utcMs);
+    var asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+    return Math.round((asUtc - Math.floor(utcMs / 1000) * 1000) / 60000);
+  }
+
+  // Milliseconds from utcMs until the next local 00:00 for a fixed offset.
+  // Returns a value in [0, DAY_MS). Exactly midnight returns 0.
+  function msUntilMidnight(offsetMin, utcMs) {
+    var local = utcMs + offsetMin * 60000;
+    var intoDay = ((local % DAY_MS) + DAY_MS) % DAY_MS;
+    return (DAY_MS - intoDay) % DAY_MS;
+  }
+
+  function formatOffset(offsetMin) {
+    var sign = offsetMin < 0 ? '-' : '+';
+    var abs = Math.abs(offsetMin);
+    var h = Math.floor(abs / 60);
+    var m = abs % 60;
+    return 'UTC' + sign + h + (m ? ':' + String(m).padStart(2, '0') : '');
+  }
+
+  // Group cities by their current UTC offset (DST-aware, evaluated at utcMs).
+  // Each group: {offsetMin, cities:[{...city, parts}], msUntil, isNewYearNext}
+  // isNewYearNext is true when the coming midnight starts Jan 1 locally.
+  function groupCities(cities, utcMs) {
+    var byOffset = new Map();
+    cities.forEach(function (city) {
+      var offsetMin = offsetMinutesAt(city.tz, utcMs);
+      if (!byOffset.has(offsetMin)) byOffset.set(offsetMin, []);
+      byOffset.get(offsetMin).push(Object.assign({}, city, {
+        offsetMin: offsetMin,
+        parts: zonedParts(city.tz, utcMs)
+      }));
+    });
+    var groups = [];
+    byOffset.forEach(function (members, offsetMin) {
+      var msUntil = msUntilMidnight(offsetMin, utcMs);
+      // The date just after the coming midnight, in local terms.
+      var after = new Date(utcMs + msUntil + 1000 + offsetMin * 60000);
+      groups.push({
+        offsetMin: offsetMin,
+        label: formatOffset(offsetMin),
+        cities: members,
+        msUntil: msUntil,
+        isNewYearNext: after.getUTCMonth() === 0 && after.getUTCDate() === 1
+      });
+    });
+    groups.sort(function (a, b) { return a.msUntil - b.msUntil; });
+    return groups;
+  }
+
+  // Estimate the server clock from one API sample, assuming symmetric RTT:
+  // the server timestamp is taken to be valid at the midpoint of the trip.
+  // Returns the correction to add to the local clock, in ms.
+  function correctionFromSample(serverMs, sentAtMs, receivedAtMs) {
+    return serverMs + (receivedAtMs - sentAtMs) / 2 - receivedAtMs;
+  }
+
+  function pad2(n) { return String(n).padStart(2, '0'); }
+
+  function formatClock(parts, opts) {
+    opts = opts || {};
+    var h = parts.hour;
+    var suffix = '';
+    if (opts.hour12) {
+      suffix = h < 12 ? ' AM' : ' PM';
+      h = h % 12 || 12;
+    }
+    var s = pad2(h) + ':' + pad2(parts.minute);
+    if (opts.seconds !== false) s += ':' + pad2(parts.second);
+    return s + suffix;
+  }
+
+  function formatDuration(ms) {
+    var totalSec = Math.max(0, Math.ceil(ms / 1000));
+    var h = Math.floor(totalSec / 3600);
+    var m = Math.floor((totalSec % 3600) / 60);
+    var s = totalSec % 60;
+    return pad2(h) + ':' + pad2(m) + ':' + pad2(s);
+  }
+
+  var api = {
+    DAY_MS: DAY_MS,
+    zonedParts: zonedParts,
+    offsetMinutesAt: offsetMinutesAt,
+    msUntilMidnight: msUntilMidnight,
+    formatOffset: formatOffset,
+    groupCities: groupCities,
+    correctionFromSample: correctionFromSample,
+    formatClock: formatClock,
+    formatDuration: formatDuration
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  global.TimeCore = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+;
+// Representative cities per time zone. Grouping is by the *current* UTC
+// offset (computed with Intl, DST-aware), so a city moves between groups
+// when its zone enters/leaves daylight saving time.
+// lat/lon are approximate city coordinates used for globe markers and for
+// rotating the globe toward the approaching midnight.
+(function (global) {
+  'use strict';
+  global.CITIES = [
+    { name: 'キリティマティ', en: 'Kiritimati', tz: 'Pacific/Kiritimati', lat: 1.9, lon: -157.4 },
+    { name: 'アピア', en: 'Apia', tz: 'Pacific/Apia', lat: -13.8, lon: -171.8 },
+    { name: 'ヌクアロファ', en: "Nuku'alofa", tz: 'Pacific/Tongatapu', lat: -21.1, lon: -175.2 },
+    { name: 'チャタム諸島', en: 'Chatham', tz: 'Pacific/Chatham', lat: -43.9, lon: -176.5 },
+    { name: 'オークランド', en: 'Auckland', tz: 'Pacific/Auckland', lat: -36.8, lon: 174.8 },
+    { name: 'スバ', en: 'Suva', tz: 'Pacific/Fiji', lat: -18.1, lon: 178.4 },
+    { name: 'ペトロパブロフスク', en: 'Petropavlovsk', tz: 'Asia/Kamchatka', lat: 53.0, lon: 158.6 },
+    { name: 'ヌメア', en: 'Noumea', tz: 'Pacific/Noumea', lat: -22.3, lon: 166.4 },
+    { name: 'ホニアラ', en: 'Honiara', tz: 'Pacific/Guadalcanal', lat: -9.4, lon: 160.0 },
+    { name: 'マガダン', en: 'Magadan', tz: 'Asia/Magadan', lat: 59.6, lon: 150.8 },
+    { name: 'ロード・ハウ島', en: 'Lord Howe', tz: 'Australia/Lord_Howe', lat: -31.6, lon: 159.1 },
+    { name: 'シドニー', en: 'Sydney', tz: 'Australia/Sydney', lat: -33.9, lon: 151.2 },
+    { name: 'ブリスベン', en: 'Brisbane', tz: 'Australia/Brisbane', lat: -27.5, lon: 153.0 },
+    { name: 'グアム', en: 'Guam', tz: 'Pacific/Guam', lat: 13.4, lon: 144.8 },
+    { name: 'ウラジオストク', en: 'Vladivostok', tz: 'Asia/Vladivostok', lat: 43.1, lon: 131.9 },
+    { name: 'アデレード', en: 'Adelaide', tz: 'Australia/Adelaide', lat: -34.9, lon: 138.6 },
+    { name: 'ダーウィン', en: 'Darwin', tz: 'Australia/Darwin', lat: -12.5, lon: 130.8 },
+    { name: '東京', en: 'Tokyo', tz: 'Asia/Tokyo', lat: 35.7, lon: 139.7 },
+    { name: 'ソウル', en: 'Seoul', tz: 'Asia/Seoul', lat: 37.6, lon: 127.0 },
+    { name: '平壌', en: 'Pyongyang', tz: 'Asia/Pyongyang', lat: 39.0, lon: 125.8 },
+    { name: 'ジャヤプラ', en: 'Jayapura', tz: 'Asia/Jayapura', lat: -2.5, lon: 140.7 },
+    { name: 'ユークラ', en: 'Eucla', tz: 'Australia/Eucla', lat: -31.7, lon: 128.9 },
+    { name: '北京・上海', en: 'Beijing / Shanghai', tz: 'Asia/Shanghai', lat: 31.2, lon: 121.5 },
+    { name: '台北', en: 'Taipei', tz: 'Asia/Taipei', lat: 25.0, lon: 121.6 },
+    { name: 'マニラ', en: 'Manila', tz: 'Asia/Manila', lat: 14.6, lon: 121.0 },
+    { name: 'シンガポール', en: 'Singapore', tz: 'Asia/Singapore', lat: 1.35, lon: 103.8 },
+    { name: 'クアラルンプール', en: 'Kuala Lumpur', tz: 'Asia/Kuala_Lumpur', lat: 3.1, lon: 101.7 },
+    { name: 'パース', en: 'Perth', tz: 'Australia/Perth', lat: -31.9, lon: 115.9 },
+    { name: 'バンコク', en: 'Bangkok', tz: 'Asia/Bangkok', lat: 13.8, lon: 100.5 },
+    { name: 'ジャカルタ', en: 'Jakarta', tz: 'Asia/Jakarta', lat: -6.2, lon: 106.8 },
+    { name: 'ホーチミン', en: 'Ho Chi Minh', tz: 'Asia/Ho_Chi_Minh', lat: 10.8, lon: 106.6 },
+    { name: 'ノボシビルスク', en: 'Novosibirsk', tz: 'Asia/Novosibirsk', lat: 55.0, lon: 82.9 },
+    { name: 'ヤンゴン', en: 'Yangon', tz: 'Asia/Yangon', lat: 16.8, lon: 96.2 },
+    { name: 'ダッカ', en: 'Dhaka', tz: 'Asia/Dhaka', lat: 23.8, lon: 90.4 },
+    { name: 'オムスク', en: 'Omsk', tz: 'Asia/Omsk', lat: 55.0, lon: 73.4 },
+    { name: 'カトマンズ', en: 'Kathmandu', tz: 'Asia/Kathmandu', lat: 27.7, lon: 85.3 },
+    { name: 'コルカタ', en: 'Kolkata', tz: 'Asia/Kolkata', lat: 22.6, lon: 88.4 },
+    { name: 'コロンボ', en: 'Colombo', tz: 'Asia/Colombo', lat: 6.9, lon: 79.9 },
+    { name: 'カラチ', en: 'Karachi', tz: 'Asia/Karachi', lat: 24.9, lon: 67.0 },
+    { name: 'タシュケント', en: 'Tashkent', tz: 'Asia/Tashkent', lat: 41.3, lon: 69.2 },
+    { name: 'アルマトイ', en: 'Almaty', tz: 'Asia/Almaty', lat: 43.2, lon: 76.9 },
+    { name: 'エカテリンブルク', en: 'Yekaterinburg', tz: 'Asia/Yekaterinburg', lat: 56.8, lon: 60.6 },
+    { name: 'カブール', en: 'Kabul', tz: 'Asia/Kabul', lat: 34.5, lon: 69.2 },
+    { name: 'ドバイ', en: 'Dubai', tz: 'Asia/Dubai', lat: 25.2, lon: 55.3 },
+    { name: 'バクー', en: 'Baku', tz: 'Asia/Baku', lat: 40.4, lon: 49.9 },
+    { name: 'トビリシ', en: 'Tbilisi', tz: 'Asia/Tbilisi', lat: 41.7, lon: 44.8 },
+    { name: 'モーリシャス', en: 'Mauritius', tz: 'Indian/Mauritius', lat: -20.2, lon: 57.5 },
+    { name: 'テヘラン', en: 'Tehran', tz: 'Asia/Tehran', lat: 35.7, lon: 51.4 },
+    { name: 'モスクワ', en: 'Moscow', tz: 'Europe/Moscow', lat: 55.8, lon: 37.6 },
+    { name: 'イスタンブール', en: 'Istanbul', tz: 'Europe/Istanbul', lat: 41.0, lon: 28.9 },
+    { name: 'リヤド', en: 'Riyadh', tz: 'Asia/Riyadh', lat: 24.6, lon: 46.7 },
+    { name: 'バグダッド', en: 'Baghdad', tz: 'Asia/Baghdad', lat: 33.3, lon: 44.4 },
+    { name: 'ナイロビ', en: 'Nairobi', tz: 'Africa/Nairobi', lat: -1.3, lon: 36.8 },
+    { name: 'アテネ', en: 'Athens', tz: 'Europe/Athens', lat: 38.0, lon: 23.7 },
+    { name: 'ヘルシンキ', en: 'Helsinki', tz: 'Europe/Helsinki', lat: 60.2, lon: 24.9 },
+    { name: 'キーウ', en: 'Kyiv', tz: 'Europe/Kyiv', lat: 50.4, lon: 30.5 },
+    { name: 'カイロ', en: 'Cairo', tz: 'Africa/Cairo', lat: 30.0, lon: 31.2 },
+    { name: 'ヨハネスブルグ', en: 'Johannesburg', tz: 'Africa/Johannesburg', lat: -26.2, lon: 28.0 },
+    { name: 'ベイルート', en: 'Beirut', tz: 'Asia/Beirut', lat: 33.9, lon: 35.5 },
+    { name: 'パリ', en: 'Paris', tz: 'Europe/Paris', lat: 48.9, lon: 2.35 },
+    { name: 'ベルリン', en: 'Berlin', tz: 'Europe/Berlin', lat: 52.5, lon: 13.4 },
+    { name: 'ローマ', en: 'Rome', tz: 'Europe/Rome', lat: 41.9, lon: 12.5 },
+    { name: 'マドリード', en: 'Madrid', tz: 'Europe/Madrid', lat: 40.4, lon: -3.7 },
+    { name: 'ストックホルム', en: 'Stockholm', tz: 'Europe/Stockholm', lat: 59.3, lon: 18.1 },
+    { name: 'ラゴス', en: 'Lagos', tz: 'Africa/Lagos', lat: 6.5, lon: 3.4 },
+    { name: 'アルジェ', en: 'Algiers', tz: 'Africa/Algiers', lat: 36.8, lon: 3.1 },
+    { name: 'ロンドン', en: 'London', tz: 'Europe/London', lat: 51.5, lon: -0.1 },
+    { name: 'ダブリン', en: 'Dublin', tz: 'Europe/Dublin', lat: 53.3, lon: -6.3 },
+    { name: 'リスボン', en: 'Lisbon', tz: 'Europe/Lisbon', lat: 38.7, lon: -9.1 },
+    { name: 'レイキャビク', en: 'Reykjavik', tz: 'Atlantic/Reykjavik', lat: 64.1, lon: -21.9 },
+    { name: 'アクラ', en: 'Accra', tz: 'Africa/Accra', lat: 5.6, lon: -0.2 },
+    { name: 'アゾレス', en: 'Azores', tz: 'Atlantic/Azores', lat: 37.7, lon: -25.7 },
+    { name: 'プライア', en: 'Praia', tz: 'Atlantic/Cape_Verde', lat: 14.9, lon: -23.5 },
+    { name: 'サウスジョージア', en: 'South Georgia', tz: 'Atlantic/South_Georgia', lat: -54.3, lon: -36.5 },
+    { name: 'フェルナンド・デ・ノローニャ', en: 'Fernando de Noronha', tz: 'America/Noronha', lat: -3.9, lon: -32.4 },
+    { name: 'サンパウロ', en: 'Sao Paulo', tz: 'America/Sao_Paulo', lat: -23.6, lon: -46.6 },
+    { name: 'ブエノスアイレス', en: 'Buenos Aires', tz: 'America/Argentina/Buenos_Aires', lat: -34.6, lon: -58.4 },
+    { name: 'モンテビデオ', en: 'Montevideo', tz: 'America/Montevideo', lat: -34.9, lon: -56.2 },
+    { name: 'ヌーク', en: 'Nuuk', tz: 'America/Nuuk', lat: 64.2, lon: -51.7 },
+    { name: 'セントジョンズ', en: "St. John's", tz: 'America/St_Johns', lat: 47.6, lon: -52.7 },
+    { name: 'サンティアゴ', en: 'Santiago', tz: 'America/Santiago', lat: -33.4, lon: -70.7 },
+    { name: 'カラカス', en: 'Caracas', tz: 'America/Caracas', lat: 10.5, lon: -66.9 },
+    { name: 'ラパス', en: 'La Paz', tz: 'America/La_Paz', lat: -16.5, lon: -68.1 },
+    { name: 'ハリファックス', en: 'Halifax', tz: 'America/Halifax', lat: 44.6, lon: -63.6 },
+    { name: 'アスンシオン', en: 'Asuncion', tz: 'America/Asuncion', lat: -25.3, lon: -57.6 },
+    { name: 'ニューヨーク', en: 'New York', tz: 'America/New_York', lat: 40.7, lon: -74.0 },
+    { name: 'トロント', en: 'Toronto', tz: 'America/Toronto', lat: 43.7, lon: -79.4 },
+    { name: 'ボゴタ', en: 'Bogota', tz: 'America/Bogota', lat: 4.7, lon: -74.1 },
+    { name: 'リマ', en: 'Lima', tz: 'America/Lima', lat: -12.0, lon: -77.0 },
+    { name: 'ハバナ', en: 'Havana', tz: 'America/Havana', lat: 23.1, lon: -82.4 },
+    { name: 'シカゴ', en: 'Chicago', tz: 'America/Chicago', lat: 41.9, lon: -87.6 },
+    { name: 'メキシコシティ', en: 'Mexico City', tz: 'America/Mexico_City', lat: 19.4, lon: -99.1 },
+    { name: 'ウィニペグ', en: 'Winnipeg', tz: 'America/Winnipeg', lat: 49.9, lon: -97.1 },
+    { name: 'グアテマラシティ', en: 'Guatemala City', tz: 'America/Guatemala', lat: 14.6, lon: -90.5 },
+    { name: 'デンバー', en: 'Denver', tz: 'America/Denver', lat: 39.7, lon: -105.0 },
+    { name: 'フェニックス', en: 'Phoenix', tz: 'America/Phoenix', lat: 33.4, lon: -112.1 },
+    { name: 'エドモントン', en: 'Edmonton', tz: 'America/Edmonton', lat: 53.5, lon: -113.5 },
+    { name: 'ロサンゼルス', en: 'Los Angeles', tz: 'America/Los_Angeles', lat: 34.1, lon: -118.2 },
+    { name: 'バンクーバー', en: 'Vancouver', tz: 'America/Vancouver', lat: 49.3, lon: -123.1 },
+    { name: 'ティフアナ', en: 'Tijuana', tz: 'America/Tijuana', lat: 32.5, lon: -117.0 },
+    { name: 'アンカレッジ', en: 'Anchorage', tz: 'America/Anchorage', lat: 61.2, lon: -149.9 },
+    { name: 'ガンビエ諸島', en: 'Gambier', tz: 'Pacific/Gambier', lat: -23.1, lon: -134.9 },
+    { name: 'ホノルル', en: 'Honolulu', tz: 'Pacific/Honolulu', lat: 21.3, lon: -157.8 },
+    { name: 'タヒチ', en: 'Tahiti', tz: 'Pacific/Tahiti', lat: -17.7, lon: -149.4 },
+    { name: 'パゴパゴ', en: 'Pago Pago', tz: 'Pacific/Pago_Pago', lat: -14.3, lon: -170.7 },
+    { name: 'ニウエ', en: 'Niue', tz: 'Pacific/Niue', lat: -19.1, lon: -169.9 }
+  ];
+})(typeof window !== 'undefined' ? window : globalThis);
+
+;
+// Land dot grid derived from Natural Earth 110m land polygons (via world-atlas).
+// Bit-packed rows: row 0 is lat 84, each row steps 1.4 deg south; columns start at lon -180, step 1.4 deg east.
+(function (global) {
+  'use strict';
+  global.LAND_GRID = { latTop: 84, step: 1.4, cols: 257, rows: ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "AAAAAAAAAADQ/x8A//8DAAAAAAAAAAAAAAAAAAAAAAAA", "AAAAAAAAAGD+//H/////AAAAAAAAAAAAIAAAAAAAAAAA", "AAAAAAAAAPD/P/z///8PAAC2DwAAAAAA+AEAAAAAAAAA", "AAAAAAAAwJv/5/////8HAAB8AAAAAAAAAA4AAAAAAAAA", "AAAAAAA4ADD+wP////8PAAAQAAAAAAAAAB4AAAAAAAAA", "AAAAAADgO4ZzAID///8HAAAAAAAAfAAA/v8HAPgBAAAA", "AAAAAAAfAAAAAAD+//8DAAAAAAAABwCA/38AAAAAAAAA", "AAAAAAB/NW5+AQD8//8BAAAAAACAAVz4////HyAAAAAA", "AwAAAAD2////LwD4//8BAAAAAADAAW7/////n/8fAAAA", "AOD/B3jg/3Hw/gH8//8BAACAfwAAAN7/////////BwgA", "/v////////////////////8fAPB/CyIAAAAAAAAAAAAA", "8P////////////////////8HAMAEACAAAAAAAAAAAAAA", "gP////////////////////8DBjwAAAAAAAAAAAAAAAAA", "IMD///////97/gPwDwA8AAD//PP///////////////8A", "APj///////8AwAXgBwAAAMA///////////////////8B", "APz//////z8APgDABwAAAOAf////////////////2x8A", "APZv/P///z8AfAAAAgAAAOA/xv//////////////4AUA", "AKAPwP///z8A/gwAAAAAAOAe/P///////////z8AGAAA", "AAAJAPz//38A/B8AAAAA4AAd/f///////////x8APgAA", "AMAAAPj///8H/D8AAAAAYIAE/////////////wcAHwAA", "AAgAAPD///8///8AAAAA2ICg/////////////wcADwAA", "AAAAAOT///8//v8BAAAA3OH//////////////38ABwAA", "AAAAAMD///9//v8BAAAA5PP//////////////38AAgAA", "AAAAAOD//////z8BAAAAYPz//////////////58AAAAA", "AAAAAID//////4YHAAAAAP///////////////18AAAAA", "AAAAAAD9/////4cCAAAAgP///////////////08AAAAA", "AAAAAAD+/////zcAAAAAAP//f/OP/////////w8AAAAA", "AAAAAAD+/////w0AAAAAAP/zP/LH/////////0cAAAAA", "AAAAAAD/////fwAAAAAA+D/nH8DH/////////8EBAAAA", "AAAAAAD/////fwAAAAAA+IeOH4KP////////PyAAAAAA", "AAAAAAD/////DwAAAAAA+IOww/+P//////9/HyAAAAAA", "AAAAAAD+////BwAAAAAA/IEQ8/+P//////8fCCAAAAAA", "AAAAAAD8////BwAAAAAA+AEM8/+P//////8/GDAAAAAA", "AAAAAAD8////BwAAAAAAIPwBQPv///////9/ODwAAAAA", "AAAAAAD4////BwAAAAAA4P8BCPn///////8/mB8AAAAA", "AAAAAADg////AQAAAAAA+P8BAPz///////9/QAEAAAAA", "AAAAAADA//9/AAAAAAAA/P+PA/z/////////QAAAAAAA", "AAAAAABA//9/AAAAAAAA/P+/////////////AAAAAAAA", "AAAAAACA/h9BAAAAAAAA/P/////n////////AAAAAAAA", "AAAAAACA/A/AAAAAAAAA///////P////////AAAAAAAA", "AAAAAAAA+Q/AAAAAAACA//////kf/P////9/AAAAAAAA", "AAAAAAAA8geAAAAAAADA//////M/Mf7///8/AAAAAAAA", "AAAAAAAA5AcAAgAAAADA//////P/A/z///+fAAAAAAAA", "AAAAAAAAwAfgAQAAAADg/////+f/D/j/+/8HAAAAAAAA", "AAAAAAAAwA8GBgAAAADg/////+//B+h/+L8AAAAAAAAA", "AAAAAAAAwA8HYAAAAADg/////8//A+A/8J8AAAAAAAAA", "AAAAAAAAgP8DMgIAAADA/////4//AeAf8B+AAAAAAAAA", "AAAAAAAAAPwDAAAAAADg/////x9/AOAPoD+AAQAAAAAA", "AAAAAAAAAIAfAAAAAADg/////z8/AMADgH+AAAAAAAAA", "AAAAAAAAAAA/AAAAAADg/////38PAMADgH+AAQAAAAAA", "AAAAAAAAAAAYAAAAAADg//////8BAIADgH2AAAAAAAAA", "AAAAAAAAAAAQsAAAAADA//////84AIADAHgAAQAAAAAA", "AAAAAAAAAAAg+B8AAACA//////8fAAADgBAAAAAAAAAA", "AAAAAAAAAADA/j8AAAAA//////8fAAAFgAEABAAAAAAA", "AAAAAAAAAAAA/H8AAAAA/v////8PAAAEAAEABAAAAAAA", "AAAAAAAAAAAA/P8HAAAA/OH///8PAAAAAAYwAAAAAAAA", "AAAAAAAAAAAA/P8PAAAAAID///8HAAAAQAYcAAAAAAAA", "AAAAAAAAAAAA/v8fAAAAAAD///8DAAAAgAceAAAAAAAA", "AAAAAAAAAAAA/v8fAAAAAAD///8BAAAAAIs/FAAAAAAA", "AAAAAAAAAAAA//8fAAAAAAD///8AAAAAAIcfEAAAAAAA", "AAAAAAAAAACA////AQAAAID//38AAAAAAI7PgQEAAAAA", "AAAAAAAAAAAA////BwAAAAD//z8AAAAAABzPgD0AAAAA", "AAAAAAAAAACA////PwAAAAD+/x8AAAAAABwAAf4hAAAA", "AAAAAAAAAACA/////wAAAAD8/x8AAAAAABAAAPAbAAAA", "AAAAAAAAAAAA/////wAAAAD8/x8AAAAAAOADAPADAAAA", "AAAAAAAAAAAA/v///wAAAAD8/x8AAAAAAACsAWgEAAAA", "AAAAAAAAAAAA/v///wAAAAD8/z8AAAAAAABAAgAMCAAA", "AAAAAAAAAAAA/P//fwAAAAD4/z8AAAAAAAAAgAAAAAAA", "AAAAAAAAAAAA/P//PwAAAAD4/z8QAAAAAAAAwEcAAAAA", "AAAAAAAAAAAA+P//HwAAAAD8/z8YAAAAAAAAyMMAAAAA", "AAAAAAAAAAAA+P//HwAAAAD8/z8cAAAAAAAA/MMBAAEA", "AAAAAAAAAAAA4P//HwAAAAD+/x8eAAAAAAAA/s8BAAAB", "AAAAAAAAAAAAgP//HwAAAAD8/wcOAAAAAAAA//8BAAAA", "AAAAAAAAAAAAgP//HwAAAAD8/wMOAAAAAACA//8HAAAA", "AAAAAAAAAAAAgP//DwAAAAD4/wMPAAAAAADw//8PAAAA", "AAAAAAAAAAAAgP//BwAAAAD4/wMHAAAAAAD8//8PAAAA", "AAAAAAAAAAAAgP//AQAAAAD4/wMHAAAAAAD8//8fAAAA", "AAAAAAAAAAAAgP9/AAAAAADw/wECAAAAAAD8//8/AAAA", "AAAAAAAAAAAAwP8/AAAAAADw/wEAAAAAAAD8//8/AAAA", "AAAAAAAAAAAAwP8/AAAAAADw/wAAAAAAAAD4//9/AAAA", "AAAAAAAAAAAAwP8/AAAAAADgfwAAAAAAAAD4//9/AAAA", "AAAAAAAAAAAAwP8fAAAAAADAfwAAAAAAAAD4//8/AAAA", "AAAAAAAAAAAAwP8PAAAAAADAPwAAAAAAAADwD/8/AAAA", "AAAAAAAAAAAAwP8HAAAAAADADwAAAAAAAAD4A/YfAAAA", "AAAAAAAAAAAA4P8AAAAAAAAAAAAAAAAAAAAQAPAfAAAA", "AAAAAAAAAAAA4P8BAAAAAAAAAAAAAAAAAAAAAOAPACAA", "AAAAAAAAAAAA4P8AAAAAAAAAAAAAAAAAAAAAAOAHAEAB", "AAAAAAAAAAAA4B8AAAAAAAAAAAAAAAAAAAAAAAAAAOAA", "AAAAAAAAAAAA8B8AAAAAAAAAAAAAAAAAAAAAAAAAAFAA", "AAAAAAAAAAAA8AcAAAAAAAAAAAAAAAAAAAAAAAAGABAA", "AAAAAAAAAAAA4AcAAAAAAAAAAAAAAAAAAAAAAAACAAwA", "AAAAAAAAAAAA8AMAAAAAAAAAAAAAAAAAAAAAAAAAAAYA", "AAAAAAAAAAAA+AEAAAAAAAAAAAAAAAAAAAAAAAAAAAcA", "AAAAAAAAAAAA+AMAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "AAAAAAAAAAAA+AEAAAAAAAAAAAAAAAQAAAAAAAAAAAAA", "AAAAAAAAAAAA+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "AAAAAAAAAAAA+OAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "AAAAAAAAAAAAsAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "AAAAAAAAAAAAwAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"] };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+;
+// MIDNIGHT GLOBE main app: corrected clock, rotating dotted globe,
+// per-timezone midnight countdown, focus + celebration effects, settings.
+(function () {
+  'use strict';
+  var TC = window.TimeCore;
+  var CITIES = window.CITIES;
+
+  // ---------- settings ----------
+  var DEFAULTS = {
+    uiMode: 'full', accent: 'cyan', showList: true, listSort: 'soon',
+    seconds: true, hour12: false, cityEn: false,
+    rotationSpeed: 1.6, tilt: 16, graticule: true, terminator: true,
+    autoFocus: true, focusLeadSec: 120,
+    countdownSec: 10, effects: 'normal', sound: false,
+    syncIntervalSec: 60
+  };
+  var settings = Object.assign({}, DEFAULTS);
+  try {
+    var saved = JSON.parse(localStorage.getItem('midnight-globe-settings-v1') || '{}');
+    Object.keys(DEFAULTS).forEach(function (k) { if (k in saved) settings[k] = saved[k]; });
+  } catch (e) { /* private mode etc. */ }
+  var params = new URLSearchParams(location.search);
+  if (['full', 'button', 'hidden'].indexOf(params.get('ui')) >= 0) settings.uiMode = params.get('ui');
+
+  function saveSettings() {
+    try { localStorage.setItem('midnight-globe-settings-v1', JSON.stringify(settings)); } catch (e) {}
+  }
+
+  // ---------- corrected clock ----------
+  // correctionMs is added to Date.now(). Between syncs we ride on
+  // performance.now() so system clock jumps do not disturb the countdown.
+  var clock = {
+    correctionMs: 0, synced: false, source: null, rttMs: null,
+    lastSyncAt: null, basePerf: performance.now(), baseCorrected: Date.now(),
+    syncing: false
+  };
+  function correctedNow() {
+    return clock.baseCorrected + (performance.now() - clock.basePerf);
+  }
+  var demoShiftMs = 0;
+  function displayNow() { return correctedNow() + demoShiftMs; }
+
+  var SYNC_SOURCES = [
+    {
+      name: 'timeapi.io',
+      url: 'https://timeapi.io/api/Time/current/zone?timeZone=UTC',
+      parse: function (text) {
+        var j = JSON.parse(text);
+        // dateTime looks like 2026-12-12T12:00:00.1234567 (UTC, no suffix)
+        var ms = Date.parse(j.dateTime + 'Z');
+        return isNaN(ms) ? null : ms;
+      }
+    },
+    {
+      name: 'worldtimeapi.org',
+      url: 'https://worldtimeapi.org/api/timezone/Etc/UTC',
+      parse: function (text) {
+        var j = JSON.parse(text);
+        var ms = Date.parse(j.datetime); // includes microseconds + offset
+        return isNaN(ms) ? null : ms;
+      }
+    },
+    {
+      // Last resort: ts has only second precision, so estimate the
+      // midpoint of that second (error up to +-500ms).
+      name: 'Cloudflare',
+      url: 'https://www.cloudflare.com/cdn-cgi/trace',
+      parse: function (text) {
+        var m = text.match(/^ts=([0-9.]+)$/m);
+        return m ? Number(m[1]) * 1000 + 500 : null;
+      }
+    }
+  ];
+
+  function fetchWithTimeout(url, ms) {
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, ms);
+    return fetch(url, { signal: ctrl.signal, cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+      .finally(function () { clearTimeout(timer); });
+  }
+
+  function syncClock() {
+    if (clock.syncing) return Promise.resolve(false);
+    clock.syncing = true;
+    var chain = Promise.reject(new Error('start'));
+    SYNC_SOURCES.forEach(function (src) {
+      chain = chain.catch(function () {
+        var sentAt = Date.now();
+        return fetchWithTimeout(src.url, 4500).then(function (text) {
+          var receivedAt = Date.now();
+          var serverMs = src.parse(text);
+          if (serverMs == null || Math.abs(serverMs - receivedAt) > 86400000) {
+            throw new Error('implausible sample');
+          }
+          return { src: src, serverMs: serverMs, sentAt: sentAt, receivedAt: receivedAt };
+        });
+      });
+    });
+    return chain.then(function (sample) {
+      var correction = TC.correctionFromSample(sample.serverMs, sample.sentAt, sample.receivedAt);
+      // Rebase the monotonic clock; keep demo shift untouched.
+      clock.baseCorrected = Date.now() + correction;
+      clock.basePerf = performance.now();
+      clock.correctionMs = correction;
+      clock.synced = true;
+      clock.source = sample.src.name;
+      clock.rttMs = sample.receivedAt - sample.sentAt;
+      clock.lastSyncAt = new Date();
+      clock.syncing = false;
+      renderSyncStatus();
+      return true;
+    }).catch(function () {
+      clock.syncing = false;
+      renderSyncStatus();
+      return false;
+    });
+  }
+
+  var syncTimer = null;
+  function scheduleSync() {
+    if (syncTimer) clearInterval(syncTimer);
+    syncTimer = null;
+    if (settings.syncIntervalSec > 0) {
+      syncTimer = setInterval(syncClock, settings.syncIntervalSec * 1000);
+    }
+  }
+
+  // ---------- DOM ----------
+  function $(id) { return document.getElementById(id); }
+  var els = {
+    globe: $('globe'), fx: $('fx'), flash: $('flash'),
+    utcClock: $('utc-clock'), syncStatus: $('sync-status'), syncDetail: $('sync-detail'),
+    nextOffset: $('next-offset'), nextCountdown: $('next-countdown'),
+    nextDate: $('next-date'), nextCities: $('next-cities'), nextAfter: $('next-after'),
+    tzPanel: $('tz-panel'), tzList: $('tz-list'), tzCount: $('tz-count'),
+    localClock: $('local-clock'), focusStatus: $('focus-status'),
+    countdown: $('countdown-overlay'), countdownNumber: $('countdown-number'),
+    countdownLabel: $('countdown-label'), countdownCities: $('countdown-cities'),
+    celebration: $('celebration'), celebrationTitle: $('celebration-title'),
+    celebrationSub: $('celebration-sub'), celebrationCities: $('celebration-cities'),
+    demoBanner: $('demo-banner'), settings: $('settings'), settingsButton: $('settings-button')
+  };
+
+  function cityName(city) { return settings.cityEn ? city.en : city.name; }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function renderSyncStatus() {
+    if (clock.synced) {
+      var sign = clock.correctionMs >= 0 ? '+' : '';
+      els.syncStatus.textContent = '✓ ' + clock.source + ' 同期済み（補正 ' + sign +
+        Math.round(clock.correctionMs) + 'ms）';
+      els.syncStatus.className = 'sync-status ok';
+      els.syncDetail.textContent =
+        'ソース: ' + clock.source + ' / RTT ' + clock.rttMs + 'ms（誤差目安 ±' +
+        Math.round(clock.rttMs / 2) + 'ms）\n補正量: ' + sign + Math.round(clock.correctionMs) +
+        'ms / 最終同期 ' + clock.lastSyncAt.toLocaleTimeString('ja-JP');
+    } else {
+      els.syncStatus.textContent = '⚠ 外部API未接続 — PC時刻を使用中';
+      els.syncStatus.className = 'sync-status warn';
+      els.syncDetail.textContent = '外部APIに接続できていないため、PCの時刻をそのまま使っています。';
+    }
+  }
+
+  // ---------- land dots ----------
+  var landDots = [];
+  (function decodeLand() {
+    var g = window.LAND_GRID;
+    g.rows.forEach(function (b64, r) {
+      var bin = atob(b64);
+      var lat = g.latTop - r * g.step;
+      for (var c = 0; c < g.cols; c++) {
+        if (bin.charCodeAt(c >> 3) & (1 << (c % 8))) {
+          landDots.push({ lat: lat, lon: -180 + c * g.step });
+        }
+      }
+    });
+  })();
+
+  // ---------- globe rendering ----------
+  var gtx = els.globe.getContext('2d');
+  var ftx = els.fx.getContext('2d');
+  var view = { w: 0, h: 0, cx: 0, cy: 0, radius: 0, dpr: 1 };
+  var centerLon = 139.7; // start looking at Japan
+  var centerLat = settings.tilt;
+  var zoom = 1;
+
+  function resize() {
+    view.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    view.w = window.innerWidth; view.h = window.innerHeight;
+    [els.globe, els.fx].forEach(function (cv) {
+      cv.width = view.w * view.dpr; cv.height = view.h * view.dpr;
+    });
+    gtx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    ftx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    view.cx = view.w / 2; view.cy = view.h / 2;
+    view.radius = Math.min(view.w, view.h) * 0.42;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function accentColor() {
+    return getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#22d3ee';
+  }
+  var ACCENT_RGB = {
+    cyan: [34, 211, 238], magenta: [240, 171, 252],
+    green: [74, 222, 128], amber: [251, 191, 36]
+  };
+  function rgba(rgb, a) { return 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + a + ')'; }
+
+  var DEG = Math.PI / 180;
+  // Orthographic projection. Returns null for the far side.
+  function project(lat, lon) {
+    var phi = lat * DEG, lam = (lon - centerLon) * DEG;
+    var phi0 = centerLat * DEG;
+    var cosc = Math.sin(phi0) * Math.sin(phi) + Math.cos(phi0) * Math.cos(phi) * Math.cos(lam);
+    if (cosc < 0.02) return null;
+    var r = view.radius * zoom;
+    return {
+      x: view.cx + r * Math.cos(phi) * Math.sin(lam),
+      y: view.cy - r * (Math.cos(phi0) * Math.sin(phi) - Math.sin(phi0) * Math.cos(phi) * Math.cos(lam)),
+      depth: cosc
+    };
+  }
+
+  function drawGlobe(nowMs, focusGroup, focusStrength) {
+    var rgb = ACCENT_RGB[settings.accent] || ACCENT_RGB.cyan;
+    var r = view.radius * zoom;
+    gtx.clearRect(0, 0, view.w, view.h);
+
+    // starfield (deterministic pseudo-random)
+    gtx.fillStyle = 'rgba(180,220,255,0.5)';
+    for (var i = 0; i < 130; i++) {
+      var sx = ((i * 7919) % 1000) / 1000 * view.w;
+      var sy = ((i * 104729) % 1000) / 1000 * view.h;
+      var tw = 0.25 + 0.55 * Math.abs(Math.sin(nowMs / 1400 + i));
+      gtx.globalAlpha = tw * 0.6;
+      gtx.fillRect(sx, sy, 1.4, 1.4);
+    }
+    gtx.globalAlpha = 1;
+
+    // atmosphere + ocean disc
+    var glow = gtx.createRadialGradient(view.cx, view.cy, r * 0.92, view.cx, view.cy, r * 1.22);
+    glow.addColorStop(0, rgba(rgb, 0.20));
+    glow.addColorStop(0.55, rgba(rgb, 0.07));
+    glow.addColorStop(1, rgba(rgb, 0));
+    gtx.fillStyle = glow;
+    gtx.beginPath(); gtx.arc(view.cx, view.cy, r * 1.22, 0, Math.PI * 2); gtx.fill();
+
+    var ocean = gtx.createRadialGradient(
+      view.cx - r * 0.35, view.cy - r * 0.4, r * 0.1, view.cx, view.cy, r);
+    ocean.addColorStop(0, 'rgba(14,52,96,0.92)');
+    ocean.addColorStop(0.7, 'rgba(6,28,58,0.94)');
+    ocean.addColorStop(1, 'rgba(2,12,30,0.97)');
+    gtx.fillStyle = ocean;
+    gtx.beginPath(); gtx.arc(view.cx, view.cy, r, 0, Math.PI * 2); gtx.fill();
+
+    gtx.save();
+    gtx.beginPath(); gtx.arc(view.cx, view.cy, r, 0, Math.PI * 2); gtx.clip();
+
+    // graticule
+    if (settings.graticule) {
+      gtx.strokeStyle = rgba(rgb, 0.13);
+      gtx.lineWidth = 1;
+      var lat, lon, p, started;
+      for (lat = -60; lat <= 75; lat += 15) {
+        gtx.beginPath(); started = false;
+        for (lon = -180; lon <= 180; lon += 3) {
+          p = project(lat, lon);
+          if (p) { if (!started) { gtx.moveTo(p.x, p.y); started = true; } else gtx.lineTo(p.x, p.y); }
+          else started = false;
+        }
+        gtx.stroke();
+      }
+      for (lon = -180; lon < 180; lon += 15) {
+        gtx.beginPath(); started = false;
+        for (lat = -85; lat <= 85; lat += 3) {
+          p = project(lat, lon);
+          if (p) { if (!started) { gtx.moveTo(p.x, p.y); started = true; } else gtx.lineTo(p.x, p.y); }
+          else started = false;
+        }
+        gtx.stroke();
+      }
+    }
+
+    // focus timezone band: the longitude wedge that is about to hit 00:00
+    if (focusGroup && focusStrength > 0.01) {
+      var bandCenter = focusGroup.offsetMin / 4; // 15 deg per hour
+      gtx.beginPath();
+      var first = true;
+      for (var blat = -85; blat <= 85; blat += 2.5) {
+        p = project(blat, bandCenter - 7.5);
+        if (p) { if (first) { gtx.moveTo(p.x, p.y); first = false; } else gtx.lineTo(p.x, p.y); }
+      }
+      for (var blat2 = 85; blat2 >= -85; blat2 -= 2.5) {
+        p = project(blat2, bandCenter + 7.5);
+        if (p) gtx.lineTo(p.x, p.y);
+      }
+      gtx.closePath();
+      gtx.fillStyle = rgba(rgb, 0.13 * focusStrength);
+      gtx.fill();
+      // glowing center meridian
+      gtx.beginPath(); started = false;
+      for (var mlat = -85; mlat <= 85; mlat += 2) {
+        p = project(mlat, bandCenter);
+        if (p) { if (!started) { gtx.moveTo(p.x, p.y); started = true; } else gtx.lineTo(p.x, p.y); }
+        else started = false;
+      }
+      gtx.strokeStyle = rgba(rgb, 0.75 * focusStrength);
+      gtx.lineWidth = 1.6;
+      gtx.shadowColor = rgba(rgb, 0.9); gtx.shadowBlur = 10 * focusStrength;
+      gtx.stroke();
+      gtx.shadowBlur = 0;
+    }
+
+    // land dots, shaded by depth and by day/night
+    var utcDate = new Date(nowMs);
+    var sunLon = 180 - (utcDate.getUTCHours() + utcDate.getUTCMinutes() / 60) * 15;
+    var dotR = Math.max(1.1, r / 330);
+    for (var d = 0; d < landDots.length; d++) {
+      var dot = landDots[d];
+      p = project(dot.lat, dot.lon);
+      if (!p) continue;
+      var alpha = 0.25 + 0.75 * p.depth;
+      if (settings.terminator) {
+        var cosSun = Math.cos((dot.lon - sunLon) * DEG) * Math.cos(dot.lat * DEG);
+        alpha *= 0.35 + 0.65 * Math.max(0, Math.min(1, (cosSun + 0.25) / 0.9));
+      }
+      gtx.fillStyle = rgba(rgb, alpha * 0.9);
+      gtx.beginPath();
+      gtx.arc(p.x, p.y, dotR * (0.6 + 0.6 * p.depth), 0, Math.PI * 2);
+      gtx.fill();
+    }
+
+    // focus city markers + labels
+    if (focusGroup && focusStrength > 0.05) {
+      gtx.font = '600 12px sans-serif';
+      focusGroup.cities.forEach(function (city) {
+        var mp = project(city.lat, city.lon);
+        if (!mp) return;
+        var pulse = 1 + 0.35 * Math.sin(nowMs / 220);
+        gtx.beginPath();
+        gtx.arc(mp.x, mp.y, 9 * pulse, 0, Math.PI * 2);
+        gtx.strokeStyle = rgba(rgb, 0.65 * focusStrength);
+        gtx.lineWidth = 1.5; gtx.stroke();
+        gtx.beginPath();
+        gtx.arc(mp.x, mp.y, 3.2, 0, Math.PI * 2);
+        gtx.fillStyle = '#ffffff';
+        gtx.shadowColor = rgba(rgb, 1); gtx.shadowBlur = 12;
+        gtx.fill(); gtx.shadowBlur = 0;
+        gtx.fillStyle = 'rgba(255,255,255,' + (0.92 * focusStrength) + ')';
+        gtx.fillText(cityName(city), mp.x + 12, mp.y + 4);
+      });
+    }
+
+    gtx.restore();
+
+    // rim
+    gtx.beginPath(); gtx.arc(view.cx, view.cy, r, 0, Math.PI * 2);
+    gtx.strokeStyle = rgba(rgb, 0.55); gtx.lineWidth = 1.4;
+    gtx.shadowColor = rgba(rgb, 0.8); gtx.shadowBlur = 16;
+    gtx.stroke(); gtx.shadowBlur = 0;
+
+    // orbit ring decoration
+    gtx.save();
+    gtx.translate(view.cx, view.cy);
+    gtx.rotate(-0.32);
+    gtx.scale(1, 0.32);
+    gtx.beginPath(); gtx.arc(0, 0, r * 1.28, 0, Math.PI * 2);
+    gtx.strokeStyle = rgba(rgb, 0.20); gtx.lineWidth = 1.2;
+    gtx.setLineDash([4, 9]);
+    gtx.lineDashOffset = -nowMs / 90;
+    gtx.stroke();
+    gtx.restore();
+  }
+
+  // ---------- fireworks ----------
+  var particles = [];
+  var rockets = [];
+  var celebrationUntil = 0;
+  var celebrationNewYear = false;
+
+  function launchFirework(big) {
+    var rgb = celebrationNewYear && Math.random() < 0.6
+      ? [251, 191, 36]
+      : (ACCENT_RGB[settings.accent] || ACCENT_RGB.cyan);
+    if (Math.random() < 0.3) rgb = [255, 255, 255];
+    rockets.push({
+      x: view.w * (0.15 + Math.random() * 0.7),
+      y: view.h + 10,
+      vy: -(view.h * (0.011 + Math.random() * 0.005)),
+      targetY: view.h * (0.12 + Math.random() * 0.38),
+      rgb: rgb, big: big
+    });
+  }
+  function explode(rocket) {
+    var count = (rocket.big ? 150 : 85) * (settings.effects === 'max' ? 1.5 : settings.effects === 'low' ? 0.55 : 1);
+    for (var i = 0; i < count; i++) {
+      var angle = Math.random() * Math.PI * 2;
+      var speed = Math.pow(Math.random(), 0.5) * (rocket.big ? 7.5 : 5.2);
+      particles.push({
+        x: rocket.x, y: rocket.y,
+        vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+        life: 1, decay: 0.006 + Math.random() * 0.011,
+        rgb: rocket.rgb, size: 1.4 + Math.random() * 2.2
+      });
+    }
+  }
+  function drawFx(nowMs) {
+    ftx.clearRect(0, 0, view.w, view.h);
+    if (nowMs < celebrationUntil) {
+      var rate = celebrationNewYear ? 0.30 : 0.16;
+      if (settings.effects === 'max') rate *= 1.8;
+      if (settings.effects === 'low') rate *= 0.45;
+      if (Math.random() < rate) launchFirework(celebrationNewYear);
+    }
+    rockets = rockets.filter(function (rk) {
+      rk.y += rk.vy; rk.vy += 0.06;
+      ftx.fillStyle = rgba(rk.rgb, 0.95);
+      ftx.beginPath(); ftx.arc(rk.x, rk.y, 2.4, 0, Math.PI * 2); ftx.fill();
+      if (rk.y <= rk.targetY || rk.vy >= -1) { explode(rk); return false; }
+      return true;
+    });
+    particles = particles.filter(function (pt) {
+      pt.x += pt.vx; pt.y += pt.vy;
+      pt.vx *= 0.985; pt.vy = pt.vy * 0.985 + 0.045;
+      pt.life -= pt.decay;
+      if (pt.life <= 0) return false;
+      ftx.fillStyle = rgba(pt.rgb, Math.max(0, pt.life));
+      ftx.shadowColor = rgba(pt.rgb, 0.9); ftx.shadowBlur = 8;
+      ftx.beginPath(); ftx.arc(pt.x, pt.y, pt.size * pt.life + 0.4, 0, Math.PI * 2); ftx.fill();
+      ftx.shadowBlur = 0;
+      return true;
+    });
+    // confetti for new year
+    if (celebrationNewYear && nowMs < celebrationUntil && Math.random() < 0.5) {
+      particles.push({
+        x: Math.random() * view.w, y: -8,
+        vx: (Math.random() - 0.5) * 1.6, vy: 1.6 + Math.random() * 2.2,
+        life: 1, decay: 0.0028,
+        rgb: [[251,191,36],[34,211,238],[240,171,252],[255,255,255]][Math.floor(Math.random() * 4)],
+        size: 2.6
+      });
+    }
+  }
+
+  // ---------- sound ----------
+  var audioCtx = null;
+  function beep(freq, durMs, gainValue) {
+    if (!settings.sound) return;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      var osc = audioCtx.createOscillator();
+      var gain = audioCtx.createGain();
+      osc.type = 'sine'; osc.frequency.value = freq;
+      gain.gain.setValueAtTime(gainValue || 0.12, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + durMs / 1000);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(); osc.stop(audioCtx.currentTime + durMs / 1000);
+    } catch (e) { /* audio unavailable */ }
+  }
+  function chime(newYear) {
+    if (!settings.sound) return;
+    var notes = newYear ? [523.25, 659.25, 783.99, 1046.5, 1318.5] : [659.25, 783.99, 1046.5];
+    notes.forEach(function (f, i) { setTimeout(function () { beep(f, 900, 0.14); }, i * 160); });
+  }
+
+  // ---------- HUD rendering ----------
+  function cityCardsHtml(group, nowMs) {
+    return group.cities.map(function (city) {
+      var parts = TC.zonedParts(city.tz, nowMs);
+      return '<div class="city-card"><div class="city-name">' + esc(cityName(city)) + '</div>' +
+        '<div class="city-time">' + TC.formatClock(parts, { seconds: settings.seconds, hour12: settings.hour12 }) + '</div>' +
+        '<div class="city-sub">' + esc(city.tz) + '</div></div>';
+    }).join('');
+  }
+
+  var lastListSecond = -1;
+  function renderHud(nowMs, groups, focusGroup) {
+    var next = groups[0];
+    var utc = new Date(nowMs);
+    els.utcClock.textContent =
+      String(utc.getUTCHours()).padStart(2, '0') + ':' +
+      String(utc.getUTCMinutes()).padStart(2, '0') + ':' +
+      String(utc.getUTCSeconds()).padStart(2, '0');
+
+    els.nextOffset.textContent = next.label + ' の0時まで';
+    els.nextCountdown.textContent = TC.formatDuration(next.msUntil);
+    els.nextCountdown.className = 'next-countdown' + (next.msUntil < 60000 ? ' urgent' : '');
+
+    var local = new Date();
+    els.localClock.textContent = 'PC時刻 ' + local.toLocaleTimeString('ja-JP', { hour12: false }) +
+      (demoShiftMs ? ' / デモ表示中' : '');
+    els.focusStatus.textContent = focusGroup
+      ? '◉ FOCUS ' + focusGroup.label + ' — ' + focusGroup.cities.map(cityName).join('・')
+      : '';
+
+    // timezone list refreshes once per second
+    var sec = Math.floor(nowMs / 1000);
+    if (sec !== lastListSecond) {
+      lastListSecond = sec;
+      var first = next.cities[0].parts;
+      els.nextDate.innerHTML = esc(cityName(next.cities[0])) + ' 現地 ' +
+        first.year + '/' + first.month + '/' + first.day +
+        (next.isNewYearNext ? '<span class="new-year-badge">🎍 新年</span>' : '');
+      els.nextCities.innerHTML = cityCardsHtml(next, nowMs);
+      els.nextAfter.innerHTML = groups.slice(1, 4).map(function (g) {
+        return '次は <b>' + esc(g.label) + '</b>（' +
+          g.cities.slice(0, 3).map(cityName).map(esc).join('・') +
+          (g.cities.length > 3 ? ' 他' : '') + '）あと <b>' + TC.formatDuration(g.msUntil) + '</b>';
+      }).join('<br>');
+      var scrollTop = els.tzList.scrollTop;
+      els.tzPanel.hidden = !settings.showList;
+      els.tzCount.textContent = groups.length + ' zones';
+      var ordered = settings.listSort === 'offset'
+        ? groups.slice().sort(function (a, b) { return b.offsetMin - a.offsetMin; })
+        : groups;
+      els.tzList.innerHTML = ordered.map(function (g) {
+        var names = g.cities.slice(0, 3).map(cityName).map(esc).join('・');
+        var more = g.cities.length > 3 ? ' <span class="more">+' + (g.cities.length - 3) + '</span>' : '';
+        var cls = 'tz-row' + (g === next ? ' next' : '') + (g === focusGroup ? ' focused' : '');
+        return '<div class="' + cls + '" role="listitem" data-offset="' + g.offsetMin + '" title="クリックで地球を向ける">' +
+          '<div class="tz-offset">' + g.label.replace('UTC', '') + '</div>' +
+          '<div class="tz-cities">' + names + more + (g.isNewYearNext ? ' 🎍' : '') + '</div>' +
+          '<div class="tz-times"><div class="tz-now">' +
+            TC.formatClock(g.cities[0].parts, { seconds: settings.seconds, hour12: settings.hour12 }) +
+          '</div><div class="tz-until">0時まで ' + TC.formatDuration(g.msUntil) + '</div></div></div>';
+      }).join('');
+      els.tzList.scrollTop = scrollTop;
+    }
+  }
+
+  els.tzList.addEventListener('click', function (ev) {
+    var row = ev.target.closest('.tz-row');
+    if (!row) return;
+    manualFocusOffset = Number(row.dataset.offset);
+    manualFocusUntil = performance.now() + 15000;
+  });
+
+  // ---------- focus / celebration state ----------
+  var manualFocusOffset = null;
+  var manualFocusUntil = 0;
+  var prevNext = null; // {offsetMin, msUntil, key}
+  var celebratedKeys = {};
+  var lastCountdownShown = null;
+
+  function groupCenter(group) {
+    var sx = 0, sy = 0, latSum = 0;
+    group.cities.forEach(function (c) {
+      sx += Math.cos(c.lon * DEG); sy += Math.sin(c.lon * DEG); latSum += c.lat;
+    });
+    return {
+      lon: Math.atan2(sy, sx) / DEG,
+      lat: Math.max(-35, Math.min(45, latSum / group.cities.length * 0.65))
+    };
+  }
+  function angleDelta(target, current) {
+    var d = (target - current) % 360;
+    if (d > 180) d -= 360;
+    if (d < -180) d += 360;
+    return d;
+  }
+
+  function startCelebration(group, nowMs) {
+    celebrationNewYear = group.isNewYearNext;
+    var durSec = celebrationNewYear ? 14 : 7;
+    if (settings.effects === 'low') durSec *= 0.6;
+    if (settings.effects === 'max') durSec *= 1.4;
+    celebrationUntil = nowMs + durSec * 1000;
+    els.celebration.hidden = false;
+    els.celebration.className = celebrationNewYear ? 'new-year' : '';
+    els.celebrationTitle.textContent = celebrationNewYear ? 'HAPPY NEW YEAR' : '00:00';
+    var year = group.cities[0].parts.year;
+    els.celebrationSub.textContent = celebrationNewYear
+      ? year + '年 — ' + group.label + ' の地域が新年を迎えました'
+      : group.label + ' の地域が0時を迎えました';
+    els.celebrationCities.innerHTML = cityCardsHtml(group, nowMs);
+    // flash
+    els.flash.style.transition = 'none';
+    els.flash.style.opacity = settings.effects === 'low' ? '0.25' : '0.55';
+    requestAnimationFrame(function () {
+      els.flash.style.transition = 'opacity 900ms ease-out';
+      els.flash.style.opacity = '0';
+    });
+    for (var i = 0; i < (celebrationNewYear ? 7 : 4); i++) {
+      setTimeout(function () { launchFirework(celebrationNewYear); }, i * 220);
+    }
+    chime(celebrationNewYear);
+    setTimeout(function () { els.celebration.hidden = true; }, Math.min(durSec, 9) * 1000);
+  }
+
+  // ---------- main loop ----------
+  var lastFrame = performance.now();
+  var groupsCache = null;
+  var groupsCacheAt = 0;
+  function frame() {
+    requestAnimationFrame(frame);
+    var perfNow = performance.now();
+    var dt = Math.min(0.1, (perfNow - lastFrame) / 1000);
+    lastFrame = perfNow;
+    var nowMs = displayNow();
+    if (!groupsCache || Math.abs(nowMs - groupsCacheAt) > 200) {
+      groupsCache = TC.groupCities(CITIES, nowMs);
+      groupsCacheAt = nowMs;
+    } else {
+      groupsCache.forEach(function (g) {
+        g.msUntil = TC.msUntilMidnight(g.offsetMin, nowMs);
+      });
+      groupsCache.sort(function (a, b) { return a.msUntil - b.msUntil; });
+    }
+    var groups = groupsCache;
+    var next = groups[0];
+
+    // midnight crossing detection: previous next group was about to hit 0
+    // and its msUntil has now wrapped to almost a full day.
+    if (prevNext && prevNext.msUntil < 1500) {
+      var same = groups.find(function (g) { return g.offsetMin === prevNext.offsetMin; });
+      if (same && same.msUntil > TC.DAY_MS - 5000) {
+        var key = same.offsetMin + '@' + Math.floor(nowMs / TC.DAY_MS);
+        if (!celebratedKeys[key]) {
+          celebratedKeys[key] = true;
+          // groupCities at the crossing already shows the new date; the
+          // new-year flag for the celebration is "today is Jan 1 locally".
+          var p = same.cities[0].parts;
+          startCelebration(Object.assign({}, same, {
+            isNewYearNext: p.month === 1 && p.day === 1
+          }), nowMs);
+        }
+      }
+    }
+    prevNext = { offsetMin: next.offsetMin, msUntil: next.msUntil };
+
+    // focus selection
+    var focusGroup = null;
+    if (manualFocusOffset != null && perfNow < manualFocusUntil) {
+      focusGroup = groups.find(function (g) { return g.offsetMin === manualFocusOffset; }) || null;
+    } else if (settings.autoFocus && next.msUntil <= settings.focusLeadSec * 1000) {
+      focusGroup = next;
+    }
+    var focusStrength = 0;
+    if (focusGroup) {
+      var lead = settings.focusLeadSec * 1000;
+      focusStrength = focusGroup === next
+        ? Math.max(0.35, Math.min(1, 1 - focusGroup.msUntil / lead))
+        : 0.8;
+      var center = groupCenter(focusGroup);
+      var ease = 1 - Math.pow(0.0015, dt); // smooth approach
+      centerLon += angleDelta(center.lon, centerLon) * ease;
+      centerLat += (center.lat - centerLat) * ease;
+      zoom += (1.14 - zoom) * ease;
+    } else {
+      centerLon = ((centerLon + settings.rotationSpeed * dt + 540) % 360) - 180;
+      centerLat += (settings.tilt - centerLat) * (1 - Math.pow(0.01, dt));
+      zoom += (1 - zoom) * (1 - Math.pow(0.01, dt));
+    }
+
+    // big countdown overlay
+    if (next.msUntil <= settings.countdownSec * 1000 && next.msUntil > 0) {
+      var shown = Math.ceil(next.msUntil / 1000);
+      els.countdown.hidden = false;
+      if (shown !== lastCountdownShown) {
+        lastCountdownShown = shown;
+        els.countdownNumber.textContent = shown;
+        els.countdownNumber.classList.remove('tick');
+        void els.countdownNumber.offsetWidth;
+        els.countdownNumber.classList.add('tick');
+        beep(shown <= 3 ? 880 : 587.33, 180, 0.10);
+        els.countdownLabel.textContent = next.label + ' の0時まで' +
+          (next.isNewYearNext ? ' — 新年まで' : '');
+        els.countdownCities.innerHTML = cityCardsHtml(next, nowMs);
+      }
+    } else {
+      els.countdown.hidden = true;
+      lastCountdownShown = null;
+    }
+
+    drawGlobe(nowMs, focusGroup, focusStrength);
+    drawFx(nowMs);
+    renderHud(nowMs, groups, focusGroup);
+  }
+
+  // ---------- settings UI ----------
+  function applySettings() {
+    document.body.dataset.ui = settings.uiMode;
+    document.body.dataset.accent = settings.accent;
+    els.tzPanel.hidden = !settings.showList;
+    lastListSecond = -1;
+  }
+  var settingsBound = false;
+  function bindSettings() {
+    var map = [
+      ['set-ui-mode', 'uiMode'], ['set-accent', 'accent'], ['set-list-sort', 'listSort'],
+      ['set-focus-lead', 'focusLeadSec', Number], ['set-countdown-sec', 'countdownSec', Number],
+      ['set-effects', 'effects'], ['set-sync-interval', 'syncIntervalSec', Number]
+    ];
+    map.forEach(function (entry) {
+      var el = $(entry[0]);
+      el.value = String(settings[entry[1]]);
+      if (settingsBound) return;
+      el.addEventListener('change', function () {
+        settings[entry[1]] = entry[2] ? entry[2](el.value) : el.value;
+        saveSettings(); applySettings();
+        if (entry[1] === 'syncIntervalSec') scheduleSync();
+      });
+    });
+    var checks = [
+      ['set-show-list', 'showList'], ['set-seconds', 'seconds'], ['set-hour12', 'hour12'],
+      ['set-city-en', 'cityEn'], ['set-graticule', 'graticule'], ['set-terminator', 'terminator'],
+      ['set-auto-focus', 'autoFocus'], ['set-sound', 'sound']
+    ];
+    checks.forEach(function (entry) {
+      var el = $(entry[0]);
+      el.checked = !!settings[entry[1]];
+      if (settingsBound) return;
+      el.addEventListener('change', function () {
+        settings[entry[1]] = el.checked;
+        saveSettings(); applySettings();
+        if (entry[1] === 'sound' && el.checked) beep(880, 150, 0.1);
+      });
+    });
+    var ranges = [
+      ['set-rotation', 'rotationSpeed', 'val-rotation', function (v) { return v.toFixed(1) + '°/秒'; }],
+      ['set-tilt', 'tilt', 'val-tilt', function (v) { return v + '°'; }]
+    ];
+    ranges.forEach(function (entry) {
+      var el = $(entry[0]);
+      el.value = settings[entry[1]];
+      $(entry[2]).textContent = entry[3](Number(el.value));
+      if (settingsBound) return;
+      el.addEventListener('input', function () {
+        settings[entry[1]] = Number(el.value);
+        $(entry[2]).textContent = entry[3](Number(el.value));
+        saveSettings();
+      });
+    });
+    settingsBound = true;
+  }
+
+  function toggleSettings(force) {
+    els.settings.hidden = force != null ? !force : !els.settings.hidden;
+  }
+  els.settingsButton.addEventListener('click', function () { toggleSettings(); });
+  $('settings-close').addEventListener('click', function () { toggleSettings(false); });
+  $('sync-now').addEventListener('click', function () { syncClock(); });
+  $('settings-reset').addEventListener('click', function () {
+    settings = Object.assign({}, DEFAULTS);
+    saveSettings(); bindSettings(); applySettings(); scheduleSync();
+  });
+
+  // demo jumps
+  function setDemo(targetDisplayMs) {
+    demoShiftMs = targetDisplayMs - correctedNow();
+    groupsCache = null; lastListSecond = -1;
+    els.demoBanner.hidden = false;
+    prevNext = null;
+    celebratedKeys = {};
+  }
+  $('demo-midnight').addEventListener('click', function () {
+    var nowMs = displayNow();
+    var next = TC.groupCities(CITIES, nowMs)[0];
+    setDemo(nowMs + next.msUntil - 12000);
+    toggleSettings(false);
+  });
+  $('demo-newyear').addEventListener('click', function () {
+    // Jump to Dec 31 23:59:48 in the zone whose new year comes next:
+    // the group with the largest offset that is still in the old year,
+    // otherwise the next group overall.
+    var nowMs = displayNow();
+    var groups = TC.groupCities(CITIES, nowMs);
+    var candidates = groups.filter(function (g) { return g.isNewYearNext; });
+    var target;
+    if (candidates.length) {
+      target = nowMs + candidates[0].msUntil - 12000;
+    } else {
+      // No zone is on Dec 31 right now: synthesize next Jan 1 00:00 UTC+14.
+      var d = new Date(nowMs);
+      var jan1 = Date.UTC(d.getUTCFullYear() + 1, 0, 1) - 14 * 3600000;
+      target = jan1 - 12000;
+    }
+    setDemo(target);
+    toggleSettings(false);
+  });
+  $('demo-exit').addEventListener('click', function () {
+    demoShiftMs = 0;
+    groupsCache = null; lastListSecond = -1;
+    els.demoBanner.hidden = true;
+    prevNext = null;
+  });
+  if (params.get('demo') === 'midnight') $('demo-midnight').click();
+  if (params.get('demo') === 'newyear') $('demo-newyear').click();
+
+  // hidden-UI reveal: pointer into the bottom-right corner
+  document.addEventListener('pointermove', function (ev) {
+    if (settings.uiMode !== 'hidden') return;
+    var near = ev.clientX > window.innerWidth - 90 && ev.clientY > window.innerHeight - 90;
+    els.settingsButton.classList.toggle('reveal', near);
+  });
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.target.matches('input, select, textarea')) return;
+    var key = ev.key.toLowerCase();
+    if (key === 's') toggleSettings();
+    else if (key === 'escape') toggleSettings(false);
+    else if (key === 'h') {
+      settings.uiMode = settings.uiMode === 'full' ? 'button'
+        : settings.uiMode === 'button' ? 'hidden' : 'full';
+      $('set-ui-mode').value = settings.uiMode;
+      saveSettings(); applySettings();
+    } else if (key === 'f') {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen().catch(function () {});
+    }
+  });
+
+  // ---------- boot ----------
+  bindSettings();
+  applySettings();
+  renderSyncStatus();
+  syncClock();
+  scheduleSync();
+  requestAnimationFrame(frame);
+})();
+
+</script>
+</body>
+</html>

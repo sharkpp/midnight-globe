@@ -1,0 +1,827 @@
+// MIDNIGHT GLOBE main app: corrected clock, rotating dotted globe,
+// per-timezone midnight countdown, focus + celebration effects, settings.
+(function () {
+  'use strict';
+  var TC = window.TimeCore;
+  var CITIES = window.CITIES;
+
+  // ---------- settings ----------
+  var DEFAULTS = {
+    uiMode: 'full', accent: 'cyan', showList: true, listSort: 'soon',
+    seconds: true, hour12: false, cityEn: false,
+    rotationSpeed: 1.6, tilt: 16, graticule: true, terminator: true,
+    autoFocus: true, focusLeadSec: 120,
+    countdownSec: 10, effects: 'normal', sound: false,
+    syncIntervalSec: 60
+  };
+  var settings = Object.assign({}, DEFAULTS);
+  try {
+    var saved = JSON.parse(localStorage.getItem('midnight-globe-settings-v1') || '{}');
+    Object.keys(DEFAULTS).forEach(function (k) { if (k in saved) settings[k] = saved[k]; });
+  } catch (e) { /* private mode etc. */ }
+  var params = new URLSearchParams(location.search);
+  if (['full', 'button', 'hidden'].indexOf(params.get('ui')) >= 0) settings.uiMode = params.get('ui');
+
+  function saveSettings() {
+    try { localStorage.setItem('midnight-globe-settings-v1', JSON.stringify(settings)); } catch (e) {}
+  }
+
+  // ---------- corrected clock ----------
+  // correctionMs is added to Date.now(). Between syncs we ride on
+  // performance.now() so system clock jumps do not disturb the countdown.
+  var clock = {
+    correctionMs: 0, synced: false, source: null, rttMs: null,
+    lastSyncAt: null, basePerf: performance.now(), baseCorrected: Date.now(),
+    syncing: false
+  };
+  function correctedNow() {
+    return clock.baseCorrected + (performance.now() - clock.basePerf);
+  }
+  var demoShiftMs = 0;
+  function displayNow() { return correctedNow() + demoShiftMs; }
+
+  var SYNC_SOURCES = [
+    {
+      name: 'timeapi.io',
+      url: 'https://timeapi.io/api/Time/current/zone?timeZone=UTC',
+      parse: function (text) {
+        var j = JSON.parse(text);
+        // dateTime looks like 2026-12-12T12:00:00.1234567 (UTC, no suffix)
+        var ms = Date.parse(j.dateTime + 'Z');
+        return isNaN(ms) ? null : ms;
+      }
+    },
+    {
+      name: 'worldtimeapi.org',
+      url: 'https://worldtimeapi.org/api/timezone/Etc/UTC',
+      parse: function (text) {
+        var j = JSON.parse(text);
+        var ms = Date.parse(j.datetime); // includes microseconds + offset
+        return isNaN(ms) ? null : ms;
+      }
+    },
+    {
+      // Last resort: ts has only second precision, so estimate the
+      // midpoint of that second (error up to +-500ms).
+      name: 'Cloudflare',
+      url: 'https://www.cloudflare.com/cdn-cgi/trace',
+      parse: function (text) {
+        var m = text.match(/^ts=([0-9.]+)$/m);
+        return m ? Number(m[1]) * 1000 + 500 : null;
+      }
+    }
+  ];
+
+  function fetchWithTimeout(url, ms) {
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, ms);
+    return fetch(url, { signal: ctrl.signal, cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+      .finally(function () { clearTimeout(timer); });
+  }
+
+  function syncClock() {
+    if (clock.syncing) return Promise.resolve(false);
+    clock.syncing = true;
+    var chain = Promise.reject(new Error('start'));
+    SYNC_SOURCES.forEach(function (src) {
+      chain = chain.catch(function () {
+        var sentAt = Date.now();
+        return fetchWithTimeout(src.url, 4500).then(function (text) {
+          var receivedAt = Date.now();
+          var serverMs = src.parse(text);
+          if (serverMs == null || Math.abs(serverMs - receivedAt) > 86400000) {
+            throw new Error('implausible sample');
+          }
+          return { src: src, serverMs: serverMs, sentAt: sentAt, receivedAt: receivedAt };
+        });
+      });
+    });
+    return chain.then(function (sample) {
+      var correction = TC.correctionFromSample(sample.serverMs, sample.sentAt, sample.receivedAt);
+      // Rebase the monotonic clock; keep demo shift untouched.
+      clock.baseCorrected = Date.now() + correction;
+      clock.basePerf = performance.now();
+      clock.correctionMs = correction;
+      clock.synced = true;
+      clock.source = sample.src.name;
+      clock.rttMs = sample.receivedAt - sample.sentAt;
+      clock.lastSyncAt = new Date();
+      clock.syncing = false;
+      renderSyncStatus();
+      return true;
+    }).catch(function () {
+      clock.syncing = false;
+      renderSyncStatus();
+      return false;
+    });
+  }
+
+  var syncTimer = null;
+  function scheduleSync() {
+    if (syncTimer) clearInterval(syncTimer);
+    syncTimer = null;
+    if (settings.syncIntervalSec > 0) {
+      syncTimer = setInterval(syncClock, settings.syncIntervalSec * 1000);
+    }
+  }
+
+  // ---------- DOM ----------
+  function $(id) { return document.getElementById(id); }
+  var els = {
+    globe: $('globe'), fx: $('fx'), flash: $('flash'),
+    utcClock: $('utc-clock'), syncStatus: $('sync-status'), syncDetail: $('sync-detail'),
+    nextOffset: $('next-offset'), nextCountdown: $('next-countdown'),
+    nextDate: $('next-date'), nextCities: $('next-cities'), nextAfter: $('next-after'),
+    tzPanel: $('tz-panel'), tzList: $('tz-list'), tzCount: $('tz-count'),
+    localClock: $('local-clock'), focusStatus: $('focus-status'),
+    countdown: $('countdown-overlay'), countdownNumber: $('countdown-number'),
+    countdownLabel: $('countdown-label'), countdownCities: $('countdown-cities'),
+    celebration: $('celebration'), celebrationTitle: $('celebration-title'),
+    celebrationSub: $('celebration-sub'), celebrationCities: $('celebration-cities'),
+    demoBanner: $('demo-banner'), settings: $('settings'), settingsButton: $('settings-button')
+  };
+
+  function cityName(city) { return settings.cityEn ? city.en : city.name; }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function renderSyncStatus() {
+    if (clock.synced) {
+      var sign = clock.correctionMs >= 0 ? '+' : '';
+      els.syncStatus.textContent = '✓ ' + clock.source + ' 同期済み（補正 ' + sign +
+        Math.round(clock.correctionMs) + 'ms）';
+      els.syncStatus.className = 'sync-status ok';
+      els.syncDetail.textContent =
+        'ソース: ' + clock.source + ' / RTT ' + clock.rttMs + 'ms（誤差目安 ±' +
+        Math.round(clock.rttMs / 2) + 'ms）\n補正量: ' + sign + Math.round(clock.correctionMs) +
+        'ms / 最終同期 ' + clock.lastSyncAt.toLocaleTimeString('ja-JP');
+    } else {
+      els.syncStatus.textContent = '⚠ 外部API未接続 — PC時刻を使用中';
+      els.syncStatus.className = 'sync-status warn';
+      els.syncDetail.textContent = '外部APIに接続できていないため、PCの時刻をそのまま使っています。';
+    }
+  }
+
+  // ---------- land dots ----------
+  var landDots = [];
+  (function decodeLand() {
+    var g = window.LAND_GRID;
+    g.rows.forEach(function (b64, r) {
+      var bin = atob(b64);
+      var lat = g.latTop - r * g.step;
+      for (var c = 0; c < g.cols; c++) {
+        if (bin.charCodeAt(c >> 3) & (1 << (c % 8))) {
+          landDots.push({ lat: lat, lon: -180 + c * g.step });
+        }
+      }
+    });
+  })();
+
+  // ---------- globe rendering ----------
+  var gtx = els.globe.getContext('2d');
+  var ftx = els.fx.getContext('2d');
+  var view = { w: 0, h: 0, cx: 0, cy: 0, radius: 0, dpr: 1 };
+  var centerLon = 139.7; // start looking at Japan
+  var centerLat = settings.tilt;
+  var zoom = 1;
+
+  function resize() {
+    view.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    view.w = window.innerWidth; view.h = window.innerHeight;
+    [els.globe, els.fx].forEach(function (cv) {
+      cv.width = view.w * view.dpr; cv.height = view.h * view.dpr;
+    });
+    gtx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    ftx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    view.cx = view.w / 2; view.cy = view.h / 2;
+    view.radius = Math.min(view.w, view.h) * 0.42;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function accentColor() {
+    return getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#22d3ee';
+  }
+  var ACCENT_RGB = {
+    cyan: [34, 211, 238], magenta: [240, 171, 252],
+    green: [74, 222, 128], amber: [251, 191, 36]
+  };
+  function rgba(rgb, a) { return 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + a + ')'; }
+
+  var DEG = Math.PI / 180;
+  // Orthographic projection. Returns null for the far side.
+  function project(lat, lon) {
+    var phi = lat * DEG, lam = (lon - centerLon) * DEG;
+    var phi0 = centerLat * DEG;
+    var cosc = Math.sin(phi0) * Math.sin(phi) + Math.cos(phi0) * Math.cos(phi) * Math.cos(lam);
+    if (cosc < 0.02) return null;
+    var r = view.radius * zoom;
+    return {
+      x: view.cx + r * Math.cos(phi) * Math.sin(lam),
+      y: view.cy - r * (Math.cos(phi0) * Math.sin(phi) - Math.sin(phi0) * Math.cos(phi) * Math.cos(lam)),
+      depth: cosc
+    };
+  }
+
+  function drawGlobe(nowMs, focusGroup, focusStrength) {
+    var rgb = ACCENT_RGB[settings.accent] || ACCENT_RGB.cyan;
+    var r = view.radius * zoom;
+    gtx.clearRect(0, 0, view.w, view.h);
+
+    // starfield (deterministic pseudo-random)
+    gtx.fillStyle = 'rgba(180,220,255,0.5)';
+    for (var i = 0; i < 130; i++) {
+      var sx = ((i * 7919) % 1000) / 1000 * view.w;
+      var sy = ((i * 104729) % 1000) / 1000 * view.h;
+      var tw = 0.25 + 0.55 * Math.abs(Math.sin(nowMs / 1400 + i));
+      gtx.globalAlpha = tw * 0.6;
+      gtx.fillRect(sx, sy, 1.4, 1.4);
+    }
+    gtx.globalAlpha = 1;
+
+    // atmosphere + ocean disc
+    var glow = gtx.createRadialGradient(view.cx, view.cy, r * 0.92, view.cx, view.cy, r * 1.22);
+    glow.addColorStop(0, rgba(rgb, 0.20));
+    glow.addColorStop(0.55, rgba(rgb, 0.07));
+    glow.addColorStop(1, rgba(rgb, 0));
+    gtx.fillStyle = glow;
+    gtx.beginPath(); gtx.arc(view.cx, view.cy, r * 1.22, 0, Math.PI * 2); gtx.fill();
+
+    var ocean = gtx.createRadialGradient(
+      view.cx - r * 0.35, view.cy - r * 0.4, r * 0.1, view.cx, view.cy, r);
+    ocean.addColorStop(0, 'rgba(14,52,96,0.92)');
+    ocean.addColorStop(0.7, 'rgba(6,28,58,0.94)');
+    ocean.addColorStop(1, 'rgba(2,12,30,0.97)');
+    gtx.fillStyle = ocean;
+    gtx.beginPath(); gtx.arc(view.cx, view.cy, r, 0, Math.PI * 2); gtx.fill();
+
+    gtx.save();
+    gtx.beginPath(); gtx.arc(view.cx, view.cy, r, 0, Math.PI * 2); gtx.clip();
+
+    // graticule
+    if (settings.graticule) {
+      gtx.strokeStyle = rgba(rgb, 0.13);
+      gtx.lineWidth = 1;
+      var lat, lon, p, started;
+      for (lat = -60; lat <= 75; lat += 15) {
+        gtx.beginPath(); started = false;
+        for (lon = -180; lon <= 180; lon += 3) {
+          p = project(lat, lon);
+          if (p) { if (!started) { gtx.moveTo(p.x, p.y); started = true; } else gtx.lineTo(p.x, p.y); }
+          else started = false;
+        }
+        gtx.stroke();
+      }
+      for (lon = -180; lon < 180; lon += 15) {
+        gtx.beginPath(); started = false;
+        for (lat = -85; lat <= 85; lat += 3) {
+          p = project(lat, lon);
+          if (p) { if (!started) { gtx.moveTo(p.x, p.y); started = true; } else gtx.lineTo(p.x, p.y); }
+          else started = false;
+        }
+        gtx.stroke();
+      }
+    }
+
+    // focus timezone band: the longitude wedge that is about to hit 00:00
+    if (focusGroup && focusStrength > 0.01) {
+      var bandCenter = focusGroup.offsetMin / 4; // 15 deg per hour
+      gtx.beginPath();
+      var first = true;
+      for (var blat = -85; blat <= 85; blat += 2.5) {
+        p = project(blat, bandCenter - 7.5);
+        if (p) { if (first) { gtx.moveTo(p.x, p.y); first = false; } else gtx.lineTo(p.x, p.y); }
+      }
+      for (var blat2 = 85; blat2 >= -85; blat2 -= 2.5) {
+        p = project(blat2, bandCenter + 7.5);
+        if (p) gtx.lineTo(p.x, p.y);
+      }
+      gtx.closePath();
+      gtx.fillStyle = rgba(rgb, 0.13 * focusStrength);
+      gtx.fill();
+      // glowing center meridian
+      gtx.beginPath(); started = false;
+      for (var mlat = -85; mlat <= 85; mlat += 2) {
+        p = project(mlat, bandCenter);
+        if (p) { if (!started) { gtx.moveTo(p.x, p.y); started = true; } else gtx.lineTo(p.x, p.y); }
+        else started = false;
+      }
+      gtx.strokeStyle = rgba(rgb, 0.75 * focusStrength);
+      gtx.lineWidth = 1.6;
+      gtx.shadowColor = rgba(rgb, 0.9); gtx.shadowBlur = 10 * focusStrength;
+      gtx.stroke();
+      gtx.shadowBlur = 0;
+    }
+
+    // land dots, shaded by depth and by day/night
+    var utcDate = new Date(nowMs);
+    var sunLon = 180 - (utcDate.getUTCHours() + utcDate.getUTCMinutes() / 60) * 15;
+    var dotR = Math.max(1.1, r / 330);
+    for (var d = 0; d < landDots.length; d++) {
+      var dot = landDots[d];
+      p = project(dot.lat, dot.lon);
+      if (!p) continue;
+      var alpha = 0.25 + 0.75 * p.depth;
+      if (settings.terminator) {
+        var cosSun = Math.cos((dot.lon - sunLon) * DEG) * Math.cos(dot.lat * DEG);
+        alpha *= 0.35 + 0.65 * Math.max(0, Math.min(1, (cosSun + 0.25) / 0.9));
+      }
+      gtx.fillStyle = rgba(rgb, alpha * 0.9);
+      gtx.beginPath();
+      gtx.arc(p.x, p.y, dotR * (0.6 + 0.6 * p.depth), 0, Math.PI * 2);
+      gtx.fill();
+    }
+
+    // focus city markers + labels
+    if (focusGroup && focusStrength > 0.05) {
+      gtx.font = '600 12px sans-serif';
+      focusGroup.cities.forEach(function (city) {
+        var mp = project(city.lat, city.lon);
+        if (!mp) return;
+        var pulse = 1 + 0.35 * Math.sin(nowMs / 220);
+        gtx.beginPath();
+        gtx.arc(mp.x, mp.y, 9 * pulse, 0, Math.PI * 2);
+        gtx.strokeStyle = rgba(rgb, 0.65 * focusStrength);
+        gtx.lineWidth = 1.5; gtx.stroke();
+        gtx.beginPath();
+        gtx.arc(mp.x, mp.y, 3.2, 0, Math.PI * 2);
+        gtx.fillStyle = '#ffffff';
+        gtx.shadowColor = rgba(rgb, 1); gtx.shadowBlur = 12;
+        gtx.fill(); gtx.shadowBlur = 0;
+        gtx.fillStyle = 'rgba(255,255,255,' + (0.92 * focusStrength) + ')';
+        gtx.fillText(cityName(city), mp.x + 12, mp.y + 4);
+      });
+    }
+
+    gtx.restore();
+
+    // rim
+    gtx.beginPath(); gtx.arc(view.cx, view.cy, r, 0, Math.PI * 2);
+    gtx.strokeStyle = rgba(rgb, 0.55); gtx.lineWidth = 1.4;
+    gtx.shadowColor = rgba(rgb, 0.8); gtx.shadowBlur = 16;
+    gtx.stroke(); gtx.shadowBlur = 0;
+
+    // orbit ring decoration
+    gtx.save();
+    gtx.translate(view.cx, view.cy);
+    gtx.rotate(-0.32);
+    gtx.scale(1, 0.32);
+    gtx.beginPath(); gtx.arc(0, 0, r * 1.28, 0, Math.PI * 2);
+    gtx.strokeStyle = rgba(rgb, 0.20); gtx.lineWidth = 1.2;
+    gtx.setLineDash([4, 9]);
+    gtx.lineDashOffset = -nowMs / 90;
+    gtx.stroke();
+    gtx.restore();
+  }
+
+  // ---------- fireworks ----------
+  var particles = [];
+  var rockets = [];
+  var celebrationUntil = 0;
+  var celebrationNewYear = false;
+
+  function launchFirework(big) {
+    var rgb = celebrationNewYear && Math.random() < 0.6
+      ? [251, 191, 36]
+      : (ACCENT_RGB[settings.accent] || ACCENT_RGB.cyan);
+    if (Math.random() < 0.3) rgb = [255, 255, 255];
+    rockets.push({
+      x: view.w * (0.15 + Math.random() * 0.7),
+      y: view.h + 10,
+      vy: -(view.h * (0.011 + Math.random() * 0.005)),
+      targetY: view.h * (0.12 + Math.random() * 0.38),
+      rgb: rgb, big: big
+    });
+  }
+  function explode(rocket) {
+    var count = (rocket.big ? 150 : 85) * (settings.effects === 'max' ? 1.5 : settings.effects === 'low' ? 0.55 : 1);
+    for (var i = 0; i < count; i++) {
+      var angle = Math.random() * Math.PI * 2;
+      var speed = Math.pow(Math.random(), 0.5) * (rocket.big ? 7.5 : 5.2);
+      particles.push({
+        x: rocket.x, y: rocket.y,
+        vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+        life: 1, decay: 0.006 + Math.random() * 0.011,
+        rgb: rocket.rgb, size: 1.4 + Math.random() * 2.2
+      });
+    }
+  }
+  function drawFx(nowMs) {
+    ftx.clearRect(0, 0, view.w, view.h);
+    if (nowMs < celebrationUntil) {
+      var rate = celebrationNewYear ? 0.30 : 0.16;
+      if (settings.effects === 'max') rate *= 1.8;
+      if (settings.effects === 'low') rate *= 0.45;
+      if (Math.random() < rate) launchFirework(celebrationNewYear);
+    }
+    rockets = rockets.filter(function (rk) {
+      rk.y += rk.vy; rk.vy += 0.06;
+      ftx.fillStyle = rgba(rk.rgb, 0.95);
+      ftx.beginPath(); ftx.arc(rk.x, rk.y, 2.4, 0, Math.PI * 2); ftx.fill();
+      if (rk.y <= rk.targetY || rk.vy >= -1) { explode(rk); return false; }
+      return true;
+    });
+    particles = particles.filter(function (pt) {
+      pt.x += pt.vx; pt.y += pt.vy;
+      pt.vx *= 0.985; pt.vy = pt.vy * 0.985 + 0.045;
+      pt.life -= pt.decay;
+      if (pt.life <= 0) return false;
+      ftx.fillStyle = rgba(pt.rgb, Math.max(0, pt.life));
+      ftx.shadowColor = rgba(pt.rgb, 0.9); ftx.shadowBlur = 8;
+      ftx.beginPath(); ftx.arc(pt.x, pt.y, pt.size * pt.life + 0.4, 0, Math.PI * 2); ftx.fill();
+      ftx.shadowBlur = 0;
+      return true;
+    });
+    // confetti for new year
+    if (celebrationNewYear && nowMs < celebrationUntil && Math.random() < 0.5) {
+      particles.push({
+        x: Math.random() * view.w, y: -8,
+        vx: (Math.random() - 0.5) * 1.6, vy: 1.6 + Math.random() * 2.2,
+        life: 1, decay: 0.0028,
+        rgb: [[251,191,36],[34,211,238],[240,171,252],[255,255,255]][Math.floor(Math.random() * 4)],
+        size: 2.6
+      });
+    }
+  }
+
+  // ---------- sound ----------
+  var audioCtx = null;
+  function beep(freq, durMs, gainValue) {
+    if (!settings.sound) return;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      var osc = audioCtx.createOscillator();
+      var gain = audioCtx.createGain();
+      osc.type = 'sine'; osc.frequency.value = freq;
+      gain.gain.setValueAtTime(gainValue || 0.12, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + durMs / 1000);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(); osc.stop(audioCtx.currentTime + durMs / 1000);
+    } catch (e) { /* audio unavailable */ }
+  }
+  function chime(newYear) {
+    if (!settings.sound) return;
+    var notes = newYear ? [523.25, 659.25, 783.99, 1046.5, 1318.5] : [659.25, 783.99, 1046.5];
+    notes.forEach(function (f, i) { setTimeout(function () { beep(f, 900, 0.14); }, i * 160); });
+  }
+
+  // ---------- HUD rendering ----------
+  function cityCardsHtml(group, nowMs) {
+    return group.cities.map(function (city) {
+      var parts = TC.zonedParts(city.tz, nowMs);
+      return '<div class="city-card"><div class="city-name">' + esc(cityName(city)) + '</div>' +
+        '<div class="city-time">' + TC.formatClock(parts, { seconds: settings.seconds, hour12: settings.hour12 }) + '</div>' +
+        '<div class="city-sub">' + esc(city.tz) + '</div></div>';
+    }).join('');
+  }
+
+  var lastListSecond = -1;
+  function renderHud(nowMs, groups, focusGroup) {
+    var next = groups[0];
+    var utc = new Date(nowMs);
+    els.utcClock.textContent =
+      String(utc.getUTCHours()).padStart(2, '0') + ':' +
+      String(utc.getUTCMinutes()).padStart(2, '0') + ':' +
+      String(utc.getUTCSeconds()).padStart(2, '0');
+
+    els.nextOffset.textContent = next.label + ' の0時まで';
+    els.nextCountdown.textContent = TC.formatDuration(next.msUntil);
+    els.nextCountdown.className = 'next-countdown' + (next.msUntil < 60000 ? ' urgent' : '');
+
+    var local = new Date();
+    els.localClock.textContent = 'PC時刻 ' + local.toLocaleTimeString('ja-JP', { hour12: false }) +
+      (demoShiftMs ? ' / デモ表示中' : '');
+    els.focusStatus.textContent = focusGroup
+      ? '◉ FOCUS ' + focusGroup.label + ' — ' + focusGroup.cities.map(cityName).join('・')
+      : '';
+
+    // timezone list refreshes once per second
+    var sec = Math.floor(nowMs / 1000);
+    if (sec !== lastListSecond) {
+      lastListSecond = sec;
+      var first = next.cities[0].parts;
+      els.nextDate.innerHTML = esc(cityName(next.cities[0])) + ' 現地 ' +
+        first.year + '/' + first.month + '/' + first.day +
+        (next.isNewYearNext ? '<span class="new-year-badge">🎍 新年</span>' : '');
+      els.nextCities.innerHTML = cityCardsHtml(next, nowMs);
+      els.nextAfter.innerHTML = groups.slice(1, 4).map(function (g) {
+        return '次は <b>' + esc(g.label) + '</b>（' +
+          g.cities.slice(0, 3).map(cityName).map(esc).join('・') +
+          (g.cities.length > 3 ? ' 他' : '') + '）あと <b>' + TC.formatDuration(g.msUntil) + '</b>';
+      }).join('<br>');
+      var scrollTop = els.tzList.scrollTop;
+      els.tzPanel.hidden = !settings.showList;
+      els.tzCount.textContent = groups.length + ' zones';
+      var ordered = settings.listSort === 'offset'
+        ? groups.slice().sort(function (a, b) { return b.offsetMin - a.offsetMin; })
+        : groups;
+      els.tzList.innerHTML = ordered.map(function (g) {
+        var names = g.cities.slice(0, 3).map(cityName).map(esc).join('・');
+        var more = g.cities.length > 3 ? ' <span class="more">+' + (g.cities.length - 3) + '</span>' : '';
+        var cls = 'tz-row' + (g === next ? ' next' : '') + (g === focusGroup ? ' focused' : '');
+        return '<div class="' + cls + '" role="listitem" data-offset="' + g.offsetMin + '" title="クリックで地球を向ける">' +
+          '<div class="tz-offset">' + g.label.replace('UTC', '') + '</div>' +
+          '<div class="tz-cities">' + names + more + (g.isNewYearNext ? ' 🎍' : '') + '</div>' +
+          '<div class="tz-times"><div class="tz-now">' +
+            TC.formatClock(g.cities[0].parts, { seconds: settings.seconds, hour12: settings.hour12 }) +
+          '</div><div class="tz-until">0時まで ' + TC.formatDuration(g.msUntil) + '</div></div></div>';
+      }).join('');
+      els.tzList.scrollTop = scrollTop;
+    }
+  }
+
+  els.tzList.addEventListener('click', function (ev) {
+    var row = ev.target.closest('.tz-row');
+    if (!row) return;
+    manualFocusOffset = Number(row.dataset.offset);
+    manualFocusUntil = performance.now() + 15000;
+  });
+
+  // ---------- focus / celebration state ----------
+  var manualFocusOffset = null;
+  var manualFocusUntil = 0;
+  var prevNext = null; // {offsetMin, msUntil, key}
+  var celebratedKeys = {};
+  var lastCountdownShown = null;
+
+  function groupCenter(group) {
+    var sx = 0, sy = 0, latSum = 0;
+    group.cities.forEach(function (c) {
+      sx += Math.cos(c.lon * DEG); sy += Math.sin(c.lon * DEG); latSum += c.lat;
+    });
+    return {
+      lon: Math.atan2(sy, sx) / DEG,
+      lat: Math.max(-35, Math.min(45, latSum / group.cities.length * 0.65))
+    };
+  }
+  function angleDelta(target, current) {
+    var d = (target - current) % 360;
+    if (d > 180) d -= 360;
+    if (d < -180) d += 360;
+    return d;
+  }
+
+  function startCelebration(group, nowMs) {
+    celebrationNewYear = group.isNewYearNext;
+    var durSec = celebrationNewYear ? 14 : 7;
+    if (settings.effects === 'low') durSec *= 0.6;
+    if (settings.effects === 'max') durSec *= 1.4;
+    celebrationUntil = nowMs + durSec * 1000;
+    els.celebration.hidden = false;
+    els.celebration.className = celebrationNewYear ? 'new-year' : '';
+    els.celebrationTitle.textContent = celebrationNewYear ? 'HAPPY NEW YEAR' : '00:00';
+    var year = group.cities[0].parts.year;
+    els.celebrationSub.textContent = celebrationNewYear
+      ? year + '年 — ' + group.label + ' の地域が新年を迎えました'
+      : group.label + ' の地域が0時を迎えました';
+    els.celebrationCities.innerHTML = cityCardsHtml(group, nowMs);
+    // flash
+    els.flash.style.transition = 'none';
+    els.flash.style.opacity = settings.effects === 'low' ? '0.25' : '0.55';
+    requestAnimationFrame(function () {
+      els.flash.style.transition = 'opacity 900ms ease-out';
+      els.flash.style.opacity = '0';
+    });
+    for (var i = 0; i < (celebrationNewYear ? 7 : 4); i++) {
+      setTimeout(function () { launchFirework(celebrationNewYear); }, i * 220);
+    }
+    chime(celebrationNewYear);
+    setTimeout(function () { els.celebration.hidden = true; }, Math.min(durSec, 9) * 1000);
+  }
+
+  // ---------- main loop ----------
+  var lastFrame = performance.now();
+  var groupsCache = null;
+  var groupsCacheAt = 0;
+  function frame() {
+    requestAnimationFrame(frame);
+    var perfNow = performance.now();
+    var dt = Math.min(0.1, (perfNow - lastFrame) / 1000);
+    lastFrame = perfNow;
+    var nowMs = displayNow();
+    if (!groupsCache || Math.abs(nowMs - groupsCacheAt) > 200) {
+      groupsCache = TC.groupCities(CITIES, nowMs);
+      groupsCacheAt = nowMs;
+    } else {
+      groupsCache.forEach(function (g) {
+        g.msUntil = TC.msUntilMidnight(g.offsetMin, nowMs);
+      });
+      groupsCache.sort(function (a, b) { return a.msUntil - b.msUntil; });
+    }
+    var groups = groupsCache;
+    var next = groups[0];
+
+    // midnight crossing detection: previous next group was about to hit 0
+    // and its msUntil has now wrapped to almost a full day.
+    if (prevNext && prevNext.msUntil < 1500) {
+      var same = groups.find(function (g) { return g.offsetMin === prevNext.offsetMin; });
+      if (same && same.msUntil > TC.DAY_MS - 5000) {
+        var key = same.offsetMin + '@' + Math.floor(nowMs / TC.DAY_MS);
+        if (!celebratedKeys[key]) {
+          celebratedKeys[key] = true;
+          // groupCities at the crossing already shows the new date; the
+          // new-year flag for the celebration is "today is Jan 1 locally".
+          var p = same.cities[0].parts;
+          startCelebration(Object.assign({}, same, {
+            isNewYearNext: p.month === 1 && p.day === 1
+          }), nowMs);
+        }
+      }
+    }
+    prevNext = { offsetMin: next.offsetMin, msUntil: next.msUntil };
+
+    // focus selection
+    var focusGroup = null;
+    if (manualFocusOffset != null && perfNow < manualFocusUntil) {
+      focusGroup = groups.find(function (g) { return g.offsetMin === manualFocusOffset; }) || null;
+    } else if (settings.autoFocus && next.msUntil <= settings.focusLeadSec * 1000) {
+      focusGroup = next;
+    }
+    var focusStrength = 0;
+    if (focusGroup) {
+      var lead = settings.focusLeadSec * 1000;
+      focusStrength = focusGroup === next
+        ? Math.max(0.35, Math.min(1, 1 - focusGroup.msUntil / lead))
+        : 0.8;
+      var center = groupCenter(focusGroup);
+      var ease = 1 - Math.pow(0.0015, dt); // smooth approach
+      centerLon += angleDelta(center.lon, centerLon) * ease;
+      centerLat += (center.lat - centerLat) * ease;
+      zoom += (1.14 - zoom) * ease;
+    } else {
+      centerLon = ((centerLon + settings.rotationSpeed * dt + 540) % 360) - 180;
+      centerLat += (settings.tilt - centerLat) * (1 - Math.pow(0.01, dt));
+      zoom += (1 - zoom) * (1 - Math.pow(0.01, dt));
+    }
+
+    // big countdown overlay
+    if (next.msUntil <= settings.countdownSec * 1000 && next.msUntil > 0) {
+      var shown = Math.ceil(next.msUntil / 1000);
+      els.countdown.hidden = false;
+      if (shown !== lastCountdownShown) {
+        lastCountdownShown = shown;
+        els.countdownNumber.textContent = shown;
+        els.countdownNumber.classList.remove('tick');
+        void els.countdownNumber.offsetWidth;
+        els.countdownNumber.classList.add('tick');
+        beep(shown <= 3 ? 880 : 587.33, 180, 0.10);
+        els.countdownLabel.textContent = next.label + ' の0時まで' +
+          (next.isNewYearNext ? ' — 新年まで' : '');
+        els.countdownCities.innerHTML = cityCardsHtml(next, nowMs);
+      }
+    } else {
+      els.countdown.hidden = true;
+      lastCountdownShown = null;
+    }
+
+    drawGlobe(nowMs, focusGroup, focusStrength);
+    drawFx(nowMs);
+    renderHud(nowMs, groups, focusGroup);
+  }
+
+  // ---------- settings UI ----------
+  function applySettings() {
+    document.body.dataset.ui = settings.uiMode;
+    document.body.dataset.accent = settings.accent;
+    els.tzPanel.hidden = !settings.showList;
+    lastListSecond = -1;
+  }
+  var settingsBound = false;
+  function bindSettings() {
+    var map = [
+      ['set-ui-mode', 'uiMode'], ['set-accent', 'accent'], ['set-list-sort', 'listSort'],
+      ['set-focus-lead', 'focusLeadSec', Number], ['set-countdown-sec', 'countdownSec', Number],
+      ['set-effects', 'effects'], ['set-sync-interval', 'syncIntervalSec', Number]
+    ];
+    map.forEach(function (entry) {
+      var el = $(entry[0]);
+      el.value = String(settings[entry[1]]);
+      if (settingsBound) return;
+      el.addEventListener('change', function () {
+        settings[entry[1]] = entry[2] ? entry[2](el.value) : el.value;
+        saveSettings(); applySettings();
+        if (entry[1] === 'syncIntervalSec') scheduleSync();
+      });
+    });
+    var checks = [
+      ['set-show-list', 'showList'], ['set-seconds', 'seconds'], ['set-hour12', 'hour12'],
+      ['set-city-en', 'cityEn'], ['set-graticule', 'graticule'], ['set-terminator', 'terminator'],
+      ['set-auto-focus', 'autoFocus'], ['set-sound', 'sound']
+    ];
+    checks.forEach(function (entry) {
+      var el = $(entry[0]);
+      el.checked = !!settings[entry[1]];
+      if (settingsBound) return;
+      el.addEventListener('change', function () {
+        settings[entry[1]] = el.checked;
+        saveSettings(); applySettings();
+        if (entry[1] === 'sound' && el.checked) beep(880, 150, 0.1);
+      });
+    });
+    var ranges = [
+      ['set-rotation', 'rotationSpeed', 'val-rotation', function (v) { return v.toFixed(1) + '°/秒'; }],
+      ['set-tilt', 'tilt', 'val-tilt', function (v) { return v + '°'; }]
+    ];
+    ranges.forEach(function (entry) {
+      var el = $(entry[0]);
+      el.value = settings[entry[1]];
+      $(entry[2]).textContent = entry[3](Number(el.value));
+      if (settingsBound) return;
+      el.addEventListener('input', function () {
+        settings[entry[1]] = Number(el.value);
+        $(entry[2]).textContent = entry[3](Number(el.value));
+        saveSettings();
+      });
+    });
+    settingsBound = true;
+  }
+
+  function toggleSettings(force) {
+    els.settings.hidden = force != null ? !force : !els.settings.hidden;
+  }
+  els.settingsButton.addEventListener('click', function () { toggleSettings(); });
+  $('settings-close').addEventListener('click', function () { toggleSettings(false); });
+  $('sync-now').addEventListener('click', function () { syncClock(); });
+  $('settings-reset').addEventListener('click', function () {
+    settings = Object.assign({}, DEFAULTS);
+    saveSettings(); bindSettings(); applySettings(); scheduleSync();
+  });
+
+  // demo jumps
+  function setDemo(targetDisplayMs) {
+    demoShiftMs = targetDisplayMs - correctedNow();
+    groupsCache = null; lastListSecond = -1;
+    els.demoBanner.hidden = false;
+    prevNext = null;
+    celebratedKeys = {};
+  }
+  $('demo-midnight').addEventListener('click', function () {
+    var nowMs = displayNow();
+    var next = TC.groupCities(CITIES, nowMs)[0];
+    setDemo(nowMs + next.msUntil - 12000);
+    toggleSettings(false);
+  });
+  $('demo-newyear').addEventListener('click', function () {
+    // Jump to Dec 31 23:59:48 in the zone whose new year comes next:
+    // the group with the largest offset that is still in the old year,
+    // otherwise the next group overall.
+    var nowMs = displayNow();
+    var groups = TC.groupCities(CITIES, nowMs);
+    var candidates = groups.filter(function (g) { return g.isNewYearNext; });
+    var target;
+    if (candidates.length) {
+      target = nowMs + candidates[0].msUntil - 12000;
+    } else {
+      // No zone is on Dec 31 right now: synthesize next Jan 1 00:00 UTC+14.
+      var d = new Date(nowMs);
+      var jan1 = Date.UTC(d.getUTCFullYear() + 1, 0, 1) - 14 * 3600000;
+      target = jan1 - 12000;
+    }
+    setDemo(target);
+    toggleSettings(false);
+  });
+  $('demo-exit').addEventListener('click', function () {
+    demoShiftMs = 0;
+    groupsCache = null; lastListSecond = -1;
+    els.demoBanner.hidden = true;
+    prevNext = null;
+  });
+  if (params.get('demo') === 'midnight') $('demo-midnight').click();
+  if (params.get('demo') === 'newyear') $('demo-newyear').click();
+
+  // hidden-UI reveal: pointer into the bottom-right corner
+  document.addEventListener('pointermove', function (ev) {
+    if (settings.uiMode !== 'hidden') return;
+    var near = ev.clientX > window.innerWidth - 90 && ev.clientY > window.innerHeight - 90;
+    els.settingsButton.classList.toggle('reveal', near);
+  });
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.target.matches('input, select, textarea')) return;
+    var key = ev.key.toLowerCase();
+    if (key === 's') toggleSettings();
+    else if (key === 'escape') toggleSettings(false);
+    else if (key === 'h') {
+      settings.uiMode = settings.uiMode === 'full' ? 'button'
+        : settings.uiMode === 'button' ? 'hidden' : 'full';
+      $('set-ui-mode').value = settings.uiMode;
+      saveSettings(); applySettings();
+    } else if (key === 'f') {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen().catch(function () {});
+    }
+  });
+
+  // ---------- boot ----------
+  bindSettings();
+  applySettings();
+  renderSyncStatus();
+  syncClock();
+  scheduleSync();
+  requestAnimationFrame(frame);
+})();

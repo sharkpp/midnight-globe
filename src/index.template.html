@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MIDNIGHT GLOBE — 世界の0時カウントダウン</title>
+<meta name="description" content="地球を回しながら、世界中のタイムゾーンの0時をカウントダウンするサイバーなウェブアプリ">
+<style>
+/*__CSS__*/
+</style>
+</head>
+<body data-ui="full" data-accent="cyan">
+<canvas id="globe" aria-label="回転する地球"></canvas>
+<canvas id="fx" aria-hidden="true"></canvas>
+<div id="vignette" aria-hidden="true"></div>
+<div id="flash" aria-hidden="true"></div>
+
+<header id="hud-top" class="hud">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true"></div>
+    <div>
+      <h1>MIDNIGHT GLOBE</h1>
+      <p>世界の0時カウントダウン</p>
+    </div>
+  </div>
+  <div class="top-clock">
+    <div class="top-clock-label">CORRECTED UTC</div>
+    <div id="utc-clock" class="top-clock-value">--:--:--</div>
+    <div id="sync-status" class="sync-status">時刻同期中…</div>
+  </div>
+</header>
+
+<main id="hud-main" class="hud">
+  <section id="next-panel" class="panel" aria-live="off">
+    <div class="panel-label"><span class="pulse-dot"></span>NEXT MIDNIGHT</div>
+    <div id="next-offset" class="next-offset">UTC+9</div>
+    <div id="next-countdown" class="next-countdown">--:--:--</div>
+    <div id="next-date" class="next-date"></div>
+    <div id="next-cities" class="city-split"></div>
+    <div id="next-after" class="next-after"></div>
+  </section>
+
+  <section id="tz-panel" class="panel">
+    <div class="panel-label">TIME ZONES <span id="tz-count" class="panel-label-sub"></span></div>
+    <div id="tz-list" role="list"></div>
+  </section>
+</main>
+
+<footer id="hud-bottom" class="hud">
+  <div id="local-clock" class="bottom-item"></div>
+  <div id="focus-status" class="bottom-item"></div>
+  <div class="bottom-hint">S: 設定 / H: UI切替 / F: 全画面</div>
+</footer>
+
+<div id="countdown-overlay" hidden>
+  <div id="countdown-ring" aria-hidden="true"></div>
+  <div id="countdown-number">10</div>
+  <div id="countdown-label"></div>
+  <div id="countdown-cities" class="city-split countdown-split"></div>
+</div>
+
+<div id="celebration" hidden>
+  <div id="celebration-title">00:00</div>
+  <div id="celebration-sub"></div>
+  <div id="celebration-cities" class="city-split celebration-split"></div>
+</div>
+
+<div id="demo-banner" hidden>
+  <span>デモ表示中（実際の時刻ではありません）</span>
+  <button id="demo-exit" type="button">解除</button>
+</div>
+
+<button id="settings-button" type="button" aria-label="設定を開く" title="設定 (S)">⚙</button>
+
+<aside id="settings" hidden aria-label="設定">
+  <div class="settings-head">
+    <h2>SETTINGS</h2>
+    <button id="settings-close" type="button" aria-label="設定を閉じる">✕</button>
+  </div>
+  <div class="settings-body">
+    <fieldset>
+      <legend>表示</legend>
+      <label>UIモード
+        <select id="set-ui-mode">
+          <option value="full">フル表示</option>
+          <option value="button">ボタンのみ</option>
+          <option value="hidden">非表示（右下隅に寄せるとボタン表示）</option>
+        </select>
+      </label>
+      <label>アクセントカラー
+        <select id="set-accent">
+          <option value="cyan">シアン</option>
+          <option value="magenta">マゼンタ</option>
+          <option value="green">グリーン</option>
+          <option value="amber">アンバー</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="set-show-list"> タイムゾーン一覧を表示</label>
+      <label>一覧の並び順
+        <select id="set-list-sort">
+          <option value="soon">0時が近い順</option>
+          <option value="offset">UTCオフセット順</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="set-seconds"> 秒を表示</label>
+      <label class="check"><input type="checkbox" id="set-hour12"> 12時間表示</label>
+      <label class="check"><input type="checkbox" id="set-city-en"> 都市名を英語で表示</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>地球</legend>
+      <label>回転速度 <span class="value" id="val-rotation"></span>
+        <input type="range" id="set-rotation" min="0" max="10" step="0.1">
+      </label>
+      <label>傾き <span class="value" id="val-tilt"></span>
+        <input type="range" id="set-tilt" min="-40" max="40" step="1">
+      </label>
+      <label class="check"><input type="checkbox" id="set-graticule"> 緯度経度線を表示</label>
+      <label class="check"><input type="checkbox" id="set-terminator"> 昼夜の境目（太陽方向）を表示</label>
+      <label class="check"><input type="checkbox" id="set-auto-focus"> 0時が近づいたら地球を向ける</label>
+      <label>フォーカス開始（0時の何秒前）
+        <select id="set-focus-lead">
+          <option value="30">30秒前</option>
+          <option value="60">1分前</option>
+          <option value="120">2分前</option>
+          <option value="300">5分前</option>
+          <option value="600">10分前</option>
+        </select>
+      </label>
+    </fieldset>
+
+    <fieldset>
+      <legend>カウントダウン・演出</legend>
+      <label>大カウントダウン開始（秒前）
+        <select id="set-countdown-sec">
+          <option value="5">5秒</option>
+          <option value="10">10秒</option>
+          <option value="15">15秒</option>
+          <option value="30">30秒</option>
+        </select>
+      </label>
+      <label>演出の強さ
+        <select id="set-effects">
+          <option value="low">控えめ</option>
+          <option value="normal">通常</option>
+          <option value="max">最大</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="set-sound"> カウントダウン音・チャイム</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>時刻補正</legend>
+      <label>外部APIとの再同期
+        <select id="set-sync-interval">
+          <option value="0">最初だけ</option>
+          <option value="30">30秒ごと</option>
+          <option value="60">1分ごと</option>
+          <option value="300">5分ごと</option>
+        </select>
+      </label>
+      <div id="sync-detail" class="sync-detail">未同期</div>
+      <button id="sync-now" type="button" class="wide-button">今すぐ再同期</button>
+    </fieldset>
+
+    <fieldset>
+      <legend>演出テスト（デモ）</legend>
+      <button id="demo-midnight" type="button" class="wide-button">次の0時の12秒前へジャンプ</button>
+      <button id="demo-newyear" type="button" class="wide-button">新年の12秒前へジャンプ</button>
+      <p class="note">表示時刻だけをずらすデモです。実際の時計には影響しません。</p>
+    </fieldset>
+
+    <button id="settings-reset" type="button" class="wide-button danger">設定を初期化</button>
+    <p class="note">URLパラメータ: <code>?ui=button</code> / <code>?ui=hidden</code> で起動時のUIモードを指定できます（サイネージ用）。</p>
+  </div>
+</aside>
+
+<script>
+/*__JS__*/
+</script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+{"description":"世界の0時をカウントダウンするサイバーな地球ウェブアプリ","name":"midnight-globe","private":true,"scripts":{"build":"node tools/build.mjs","test":"node --test test/time-core.test.mjs"},"version":"1.0.0"}
