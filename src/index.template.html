@@ -49,7 +49,7 @@
 <footer id="hud-bottom" class="hud">
   <div id="local-clock" class="bottom-item"></div>
   <div id="focus-status" class="bottom-item"></div>
-  <div class="bottom-hint">ドラッグ: 地球を回す / ホイール: 拡大縮小 / ダブルクリック: 戻す / S: 設定 / H: UI切替 / F: 全画面</div>
+  <div class="bottom-hint" id="control-hint"></div>
 </footer>
 
 <div id="countdown-overlay" hidden>
@@ -68,6 +68,13 @@
 <div id="demo-banner" hidden>
   <span>デモ表示中（実際の時刻ではありません）</span>
   <button id="demo-exit" type="button">解除</button>
+</div>
+
+<div id="zoom-controls" aria-label="地球の拡大縮小">
+  <button id="zoom-in" type="button" aria-label="拡大" title="拡大 (+)">＋</button>
+  <div id="zoom-value">100%</div>
+  <button id="zoom-out" type="button" aria-label="縮小" title="縮小 (-)">−</button>
+  <button id="zoom-reset" type="button" aria-label="縮尺をリセット" title="縮尺リセット (0)">⌂</button>
 </div>
 
 <button id="settings-button" type="button" aria-label="設定を開く" title="設定 (S)">⚙</button>
@@ -115,9 +122,18 @@
       <label>傾き <span class="value" id="val-tilt"></span>
         <input type="range" id="set-tilt" min="-40" max="40" step="1">
       </label>
+      <label>地球の縮尺
+        <input type="range" id="set-zoom" min="50" max="260" step="5" value="100">
+      </label>
       <label class="check"><input type="checkbox" id="set-graticule"> 緯度経度線を表示</label>
       <label class="check"><input type="checkbox" id="set-terminator"> 昼夜の境目（太陽方向）を表示</label>
       <label class="check"><input type="checkbox" id="set-callouts"> 引出線ラベルで時刻を表示</label>
+      <label>引出線のまとめ方
+        <select id="set-callout-grouping">
+          <option value="group">同じ時刻でまとめる</option>
+          <option value="city">まとめない（地域ごと）</option>
+        </select>
+      </label>
       <label>引出線ラベルの密度
         <select id="set-callout-density">
           <option value="all">すべての時間帯</option>

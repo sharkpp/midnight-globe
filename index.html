@@ -250,18 +250,62 @@ input[type="range"] { accent-color: var(--accent); }
 .note code { font-family: var(--mono); color: var(--accent); }
 .sync-detail { font-size: 12px; color: var(--muted); line-height: 1.8; font-family: var(--mono); }
 
-@media (max-width: 1100px) {
+/* zoom controls */
+#zoom-controls {
+  position: fixed; left: 18px; bottom: 54px; z-index: 10;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  transition: opacity .35s ease;
+}
+#zoom-controls button {
+  width: 42px; height: 42px; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--panel-border); background: var(--panel);
+  color: var(--accent); font-size: 19px; line-height: 1;
+  backdrop-filter: blur(8px); box-shadow: 0 0 14px rgba(0,0,0,.45);
+}
+#zoom-controls button:hover { border-color: var(--accent); box-shadow: 0 0 16px var(--accent-dim); }
+#zoom-value {
+  font-family: var(--mono); font-size: 11px; color: var(--muted);
+  background: var(--panel); border: 1px solid var(--panel-border);
+  border-radius: 8px; padding: 2px 0; width: 42px; text-align: center;
+}
+body[data-ui="hidden"] #zoom-controls { opacity: 0; pointer-events: none; }
+body[data-device="touch"] #zoom-controls button { width: 54px; height: 54px; font-size: 23px; }
+body[data-device="touch"] #zoom-value { width: 54px; font-size: 12px; }
+body[data-device="touch"] #settings-button { width: 56px; height: 56px; font-size: 25px; }
+body[data-device="touch"] .tz-row { padding: 11px 8px; }
+
+/* landscape: next-midnight panel on the left, list on the right */
+@media (orientation: landscape) and (max-width: 1100px) {
   #tz-panel { display: none; }
   #next-panel { width: 288px; }
   .next-countdown { font-size: 44px; }
 }
-@media (max-width: 640px) {
+@media (orientation: landscape) and (max-height: 560px) {
+  #next-panel { width: 262px; padding: 12px 14px; }
+  .next-countdown { font-size: 36px; }
+  #tz-panel { max-height: 82vh; }
+  .brand h1 { font-size: 16px; }
+  .top-clock-value { font-size: 21px; }
+}
+
+/* portrait: globe up top, next-midnight panel at the bottom */
+@media (orientation: portrait) {
   #hud-top { padding: 12px 14px; }
-  .brand h1 { font-size: 15px; }
+  .brand h1 { font-size: 15px; letter-spacing: 0.2em; }
   .brand p { display: none; }
+  .brand-mark { width: 32px; height: 32px; }
   .top-clock-value { font-size: 20px; }
-  #next-panel { left: 12px; right: 12px; width: auto; top: auto; bottom: 64px; transform: none; }
-  .next-countdown { font-size: 40px; }
+  #next-panel {
+    left: 12px; right: 12px; width: auto;
+    top: auto; bottom: 52px; transform: none;
+    max-height: 38vh; overflow-y: auto;
+  }
+  .next-countdown { font-size: 42px; }
+  #tz-panel {
+    right: 12px; top: 84px; transform: none;
+    width: min(300px, 74vw); max-height: 30vh;
+  }
+  #zoom-controls { left: 12px; bottom: auto; top: 96px; }
   #hud-bottom { padding: 10px 14px; }
   .bottom-hint { display: none; }
 }
@@ -308,7 +352,7 @@ input[type="range"] { accent-color: var(--accent); }
 <footer id="hud-bottom" class="hud">
   <div id="local-clock" class="bottom-item"></div>
   <div id="focus-status" class="bottom-item"></div>
-  <div class="bottom-hint">ドラッグ: 地球を回す / ホイール: 拡大縮小 / ダブルクリック: 戻す / S: 設定 / H: UI切替 / F: 全画面</div>
+  <div class="bottom-hint" id="control-hint"></div>
 </footer>
 
 <div id="countdown-overlay" hidden>
@@ -327,6 +371,13 @@ input[type="range"] { accent-color: var(--accent); }
 <div id="demo-banner" hidden>
   <span>デモ表示中（実際の時刻ではありません）</span>
   <button id="demo-exit" type="button">解除</button>
+</div>
+
+<div id="zoom-controls" aria-label="地球の拡大縮小">
+  <button id="zoom-in" type="button" aria-label="拡大" title="拡大 (+)">＋</button>
+  <div id="zoom-value">100%</div>
+  <button id="zoom-out" type="button" aria-label="縮小" title="縮小 (-)">−</button>
+  <button id="zoom-reset" type="button" aria-label="縮尺をリセット" title="縮尺リセット (0)">⌂</button>
 </div>
 
 <button id="settings-button" type="button" aria-label="設定を開く" title="設定 (S)">⚙</button>
@@ -374,9 +425,18 @@ input[type="range"] { accent-color: var(--accent); }
       <label>傾き <span class="value" id="val-tilt"></span>
         <input type="range" id="set-tilt" min="-40" max="40" step="1">
       </label>
+      <label>地球の縮尺
+        <input type="range" id="set-zoom" min="50" max="260" step="5" value="100">
+      </label>
       <label class="check"><input type="checkbox" id="set-graticule"> 緯度経度線を表示</label>
       <label class="check"><input type="checkbox" id="set-terminator"> 昼夜の境目（太陽方向）を表示</label>
       <label class="check"><input type="checkbox" id="set-callouts"> 引出線ラベルで時刻を表示</label>
+      <label>引出線のまとめ方
+        <select id="set-callout-grouping">
+          <option value="group">同じ時刻でまとめる</option>
+          <option value="city">まとめない（地域ごと）</option>
+        </select>
+      </label>
       <label>引出線ラベルの密度
         <select id="set-callout-density">
           <option value="all">すべての時間帯</option>
@@ -714,7 +774,7 @@ input[type="range"] { accent-color: var(--accent); }
     seconds: true, hour12: false, cityEn: false,
     rotationSpeed: 1.6, tilt: 16, graticule: true, terminator: true,
     autoFocus: true, focusLeadSec: 120,
-    callouts: true, calloutDensity: 'all',
+    callouts: true, calloutDensity: 'all', calloutGrouping: 'group',
     countdownSec: 10, effects: 'normal', sound: false,
     syncIntervalSec: 60
   };
@@ -843,7 +903,8 @@ input[type="range"] { accent-color: var(--accent); }
     countdownLabel: $('countdown-label'), countdownCities: $('countdown-cities'),
     celebration: $('celebration'), celebrationTitle: $('celebration-title'),
     celebrationSub: $('celebration-sub'), celebrationCities: $('celebration-cities'),
-    demoBanner: $('demo-banner'), settings: $('settings'), settingsButton: $('settings-button')
+    demoBanner: $('demo-banner'), settings: $('settings'), settingsButton: $('settings-button'),
+    zoomValue: $('zoom-value'), hint: $('control-hint')
   };
 
   function cityName(city) { return settings.cityEn ? city.en : city.name; }
@@ -897,6 +958,9 @@ input[type="range"] { accent-color: var(--accent); }
   var dragLastX = 0, dragLastY = 0, dragLastT = 0;
   var spinVelLon = 0, spinVelLat = 0; // deg/sec, for inertia after a drag
   var manualUntilPerf = 0; // auto rotation/focus paused until this time
+  var lastCalloutBoxes = []; // hit boxes from the latest frame, for dblclick focus
+  var isTouchDevice = window.matchMedia('(pointer: coarse)').matches ||
+    navigator.maxTouchPoints > 0;
 
   function resize() {
     view.dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -906,8 +970,17 @@ input[type="range"] { accent-color: var(--accent); }
     });
     gtx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
     ftx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
-    view.cx = view.w / 2; view.cy = view.h / 2;
-    view.radius = Math.min(view.w, view.h) * 0.365;
+    var portrait = view.h >= view.w;
+    document.body.dataset.orientation = portrait ? 'portrait' : 'landscape';
+    if (portrait) {
+      // Globe up top; the next-midnight panel sits at the bottom.
+      view.cx = view.w / 2; view.cy = view.h * 0.40;
+      view.radius = Math.min(view.w * 0.40, view.h * 0.29);
+    } else {
+      // Panels on the left/right, globe centered.
+      view.cx = view.w / 2; view.cy = view.h / 2;
+      view.radius = Math.min(view.w, view.h) * 0.365;
+    }
   }
   window.addEventListener('resize', resize);
   resize();
@@ -1092,42 +1165,95 @@ input[type="range"] { accent-color: var(--accent); }
   // Leader-line labels: one per visible timezone area, pointing from the
   // band's anchor point on the globe out to a label box around it.
   function drawCallouts(groups, focusGroup, nowMs, rgb, r) {
+    lastCalloutBoxes = [];
     if (!settings.callouts) return;
     var next = groups[0];
+    var separate = settings.calloutGrouping === 'city';
     var items = [];
     groups.forEach(function (g) {
       if (settings.calloutDensity === 'hourly' && g.offsetMin % 60 !== 0 && g !== next && g !== focusGroup) return;
       if (settings.calloutDensity === 'sparse' && g.offsetMin % 180 !== 0 && g !== next && g !== focusGroup) return;
-      var latSum = 0;
-      g.cities.forEach(function (c) { latSum += c.lat; });
-      var anchorLat = Math.max(-48, Math.min(58, latSum / g.cities.length));
-      var anchorLon = ((g.offsetMin / 4 + 540) % 360) - 180; // band center meridian
-      var p = project(anchorLat, anchorLon);
-      if (!p || p.depth < 0.16) return;
-      var angle = Math.atan2(p.y - view.cy, p.x - view.cx);
-      items.push({
-        group: g, anchor: p, angle: angle,
-        x: view.cx + Math.cos(angle) * r * 1.34,
-        y: view.cy + Math.sin(angle) * r * 1.14,
-        hot: g === next || g === focusGroup
-      });
-    });
-    // Resolve vertical overlaps separately on each side.
-    [-1, 1].forEach(function (side) {
-      var sideItems = items.filter(function (it) {
-        return (it.x < view.cx ? -1 : 1) === side;
-      }).sort(function (a, b) { return a.y - b.y; });
-      var minGap = 40;
-      for (var i = 1; i < sideItems.length; i++) {
-        if (sideItems[i].y - sideItems[i - 1].y < minGap) {
-          sideItems[i].y = sideItems[i - 1].y + minGap;
-        }
+      var hot = g === next || g === focusGroup;
+      if (separate) {
+        // One callout per city, anchored at the city itself.
+        g.cities.forEach(function (city) {
+          var p = project(city.lat, city.lon);
+          if (!p || p.depth < 0.16) return;
+          if (p.x < -30 || p.x > view.w + 30 || p.y < -30 || p.y > view.h + 30) return;
+          var angle = Math.atan2(p.y - view.cy, p.x - view.cx);
+          items.push({
+            group: g, city: city, anchor: p, angle: angle,
+            x: view.cx + Math.cos(angle) * r * 1.34,
+            y: view.cy + Math.sin(angle) * r * 1.14,
+            hot: hot
+          });
+        });
+      } else {
+        var latSum = 0;
+        g.cities.forEach(function (c) { latSum += c.lat; });
+        var anchorLat = Math.max(-48, Math.min(58, latSum / g.cities.length));
+        var anchorLon = ((g.offsetMin / 4 + 540) % 360) - 180; // band center meridian
+        var p2 = project(anchorLat, anchorLon);
+        if (!p2 || p2.depth < 0.16) return;
+        if (p2.x < -30 || p2.x > view.w + 30 || p2.y < -30 || p2.y > view.h + 30) return;
+        var angle2 = Math.atan2(p2.y - view.cy, p2.x - view.cx);
+        items.push({
+          group: g, city: null, anchor: p2, angle: angle2,
+          x: view.cx + Math.cos(angle2) * r * 1.34,
+          y: view.cy + Math.sin(angle2) * r * 1.14,
+          hot: hot
+        });
       }
-      var overflow = sideItems.length
-        ? sideItems[sideItems.length - 1].y - (view.h - 46) : 0;
-      if (overflow > 0) sideItems.forEach(function (it) { it.y -= overflow; });
-      sideItems.forEach(function (it) { it.y = Math.max(52, it.y); });
     });
+
+    var portrait = document.body.dataset.orientation === 'portrait';
+    var topLimit = portrait ? 118 : 56;
+    var bottomLimit = portrait ? view.h * 0.60 : view.h - 46;
+    var minGap = separate ? 34 : 40;
+
+    if (separate) {
+      // Too many labels to show all: keep the important / front-facing
+      // ones, skip labels that would overlap on the same side. Zooming
+      // in or rotating brings the skipped ones into view. Skipped cities
+      // still get a small anchor dot.
+      var accepted = [];
+      items.sort(function (a, b) {
+        return (b.hot - a.hot) || (b.anchor.depth - a.anchor.depth);
+      }).forEach(function (it) {
+        it.y = Math.max(topLimit, Math.min(bottomLimit, it.y));
+        var side = it.x < view.cx ? -1 : 1;
+        var clash = accepted.some(function (a) {
+          return (a.x < view.cx ? -1 : 1) === side &&
+            Math.abs(a.y - it.y) < minGap;
+        });
+        if (clash && !it.hot) { it.skipped = true; return; }
+        accepted.push(it);
+      });
+      items.forEach(function (it) {
+        if (!it.skipped) return;
+        gtx.beginPath();
+        gtx.arc(it.anchor.x, it.anchor.y, 2, 0, Math.PI * 2);
+        gtx.fillStyle = rgba(rgb, 0.55);
+        gtx.fill();
+      });
+      items = accepted;
+    } else {
+      // Resolve vertical overlaps separately on each side.
+      [-1, 1].forEach(function (side) {
+        var sideItems = items.filter(function (it) {
+          return (it.x < view.cx ? -1 : 1) === side;
+        }).sort(function (a, b) { return a.y - b.y; });
+        for (var i = 1; i < sideItems.length; i++) {
+          if (sideItems[i].y - sideItems[i - 1].y < minGap) {
+            sideItems[i].y = sideItems[i - 1].y + minGap;
+          }
+        }
+        var overflow = sideItems.length
+          ? sideItems[sideItems.length - 1].y - bottomLimit : 0;
+        if (overflow > 0) sideItems.forEach(function (it) { it.y -= overflow; });
+        sideItems.forEach(function (it) { it.y = Math.max(topLimit, it.y); });
+      });
+    }
 
     gtx.font = '600 12.5px ui-monospace, Consolas, monospace';
     items.forEach(function (it) {
@@ -1137,18 +1263,28 @@ input[type="range"] { accent-color: var(--accent); }
         hour: local.getUTCHours(), minute: local.getUTCMinutes(),
         second: local.getUTCSeconds()
       }, { seconds: settings.seconds, hour12: settings.hour12 });
-      var line1 = g.label + '  ' + time;
-      var line2 = g.cities.slice(0, 3).map(cityName).join('・') +
-        (g.cities.length > 3 ? ' +' + (g.cities.length - 3) : '');
+      var line1, line2;
+      if (it.city) {
+        line1 = cityName(it.city) + '  ' + time;
+        line2 = g.label + ' / ' + it.city.tz;
+      } else {
+        line1 = g.label + '  ' + time;
+        line2 = g.cities.slice(0, 3).map(cityName).join('・') +
+          (g.cities.length > 3 ? ' +' + (g.cities.length - 3) : '');
+      }
       var w = Math.max(gtx.measureText(line1).width, gtx.measureText(line2).width) + 20;
-      var h = 38;
+      var h = separate ? 34 : 38;
       var bx = Math.max(8, Math.min(view.w - w - 8, it.x - w / 2));
       var by = it.y - h / 2;
+      lastCalloutBoxes.push({
+        x: bx, y: by, w: w, h: h, offsetMin: g.offsetMin,
+        lon: it.city ? it.city.lon : null,
+        lat: it.city ? it.city.lat : null
+      });
       var edgeX = it.x < view.cx ? bx + w : bx;
       var elbowX = view.cx + Math.cos(it.angle) * r * 1.07;
       var elbowY = view.cy + Math.sin(it.angle) * r * 1.07;
 
-      // leader line: anchor -> elbow -> label edge
       gtx.beginPath();
       gtx.moveTo(it.anchor.x, it.anchor.y);
       gtx.lineTo(elbowX, elbowY);
@@ -1163,7 +1299,6 @@ input[type="range"] { accent-color: var(--accent); }
       gtx.fillStyle = it.hot ? '#ffffff' : rgba(rgb, 0.8);
       gtx.fill();
 
-      // label box
       gtx.beginPath();
       if (gtx.roundRect) gtx.roundRect(bx, by, w, h, 8); else gtx.rect(bx, by, w, h);
       gtx.fillStyle = it.hot ? 'rgba(4,26,48,0.92)' : 'rgba(2,12,27,0.78)';
@@ -1172,10 +1307,10 @@ input[type="range"] { accent-color: var(--accent); }
       gtx.lineWidth = it.hot ? 1.5 : 1;
       gtx.stroke();
       gtx.fillStyle = it.hot ? '#ffffff' : 'rgba(226,243,255,0.92)';
-      gtx.fillText(line1, bx + 10, by + 16);
+      gtx.fillText(line1, bx + 10, by + h / 2 - 2);
       gtx.font = '11px sans-serif';
       gtx.fillStyle = 'rgba(150,185,210,0.95)';
-      gtx.fillText(line2, bx + 10, by + 31);
+      gtx.fillText(line2, bx + 10, by + h / 2 + 12);
       gtx.font = '600 12.5px ui-monospace, Consolas, monospace';
     });
   }
@@ -1356,12 +1491,14 @@ input[type="range"] { accent-color: var(--accent); }
     var row = ev.target.closest('.tz-row');
     if (!row) return;
     manualFocusOffset = Number(row.dataset.offset);
+    manualFocusCenter = null;
     manualFocusUntil = performance.now() + 15000;
   });
 
   // ---------- focus / celebration state ----------
   var manualFocusOffset = null;
   var manualFocusUntil = 0;
+  var manualFocusCenter = null; // {lon, lat} when focused from a city callout
   var prevNext = null; // {offsetMin, msUntil, key}
   var celebratedKeys = {};
   var lastCountdownShown = null;
@@ -1481,7 +1618,8 @@ input[type="range"] { accent-color: var(--accent); }
       focusStrength = focusGroup === next
         ? Math.max(0.35, Math.min(1, 1 - focusGroup.msUntil / lead))
         : 0.8;
-      var center = groupCenter(focusGroup);
+      var center = (manualFocusCenter && focusGroup.offsetMin === manualFocusOffset)
+        ? manualFocusCenter : groupCenter(focusGroup);
       var ease = 1 - Math.pow(0.0015, dt); // smooth approach
       centerLon += angleDelta(center.lon, centerLon) * ease;
       centerLat += (center.lat - centerLat) * ease;
@@ -1545,7 +1683,8 @@ input[type="range"] { accent-color: var(--accent); }
       ['set-ui-mode', 'uiMode'], ['set-accent', 'accent'], ['set-list-sort', 'listSort'],
       ['set-focus-lead', 'focusLeadSec', Number], ['set-countdown-sec', 'countdownSec', Number],
       ['set-effects', 'effects'], ['set-sync-interval', 'syncIntervalSec', Number],
-      ['set-callout-density', 'calloutDensity']
+      ['set-callout-density', 'calloutDensity'],
+      ['set-callout-grouping', 'calloutGrouping']
     ];
     map.forEach(function (entry) {
       var el = $(entry[0]);
@@ -1662,25 +1801,84 @@ input[type="range"] { accent-color: var(--accent); }
         : settings.uiMode === 'button' ? 'hidden' : 'full';
       $('set-ui-mode').value = settings.uiMode;
       saveSettings(); applySettings();
+    } else if (key === '+' || key === '=') {
+      setManualZoom(manualZoom * 1.15);
+    } else if (key === '-') {
+      setManualZoom(manualZoom * 0.87);
+    } else if (key === '0') {
+      resetZoom();
     } else if (key === 'f') {
       if (document.fullscreenElement) document.exitFullscreen();
       else document.documentElement.requestFullscreen().catch(function () {});
     }
   });
 
-  // ---------- manual globe rotation ----------
+  // ---------- manual globe rotation / zoom ----------
+  function setManualZoom(z) {
+    manualZoom = Math.max(0.5, Math.min(2.6, z));
+    if (els.zoomValue) els.zoomValue.textContent = Math.round(manualZoom * 100) + '%';
+    var slider = $('set-zoom');
+    if (slider) slider.value = Math.round(manualZoom * 100);
+  }
+  function resetZoom() {
+    setManualZoom(1);
+    spinVelLon = 0; spinVelLat = 0;
+    manualUntilPerf = 0;
+  }
+  function focusCalloutAt(x, y) {
+    for (var i = lastCalloutBoxes.length - 1; i >= 0; i--) {
+      var b = lastCalloutBoxes[i];
+      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+        manualFocusOffset = b.offsetMin;
+        manualFocusCenter = b.lon != null
+          ? { lon: b.lon, lat: Math.max(-40, Math.min(50, b.lat * 0.8)) }
+          : null;
+        manualFocusUntil = performance.now() + 20000;
+        manualUntilPerf = 0; // let the focus rotation run
+        spinVelLon = 0; spinVelLat = 0;
+        return true;
+      }
+    }
+    return false;
+  }
+
   els.globe.style.cursor = 'grab';
   els.globe.style.touchAction = 'none';
+  var activePointers = new Map();
+  var pinchStartDist = 0, pinchStartZoom = 1;
+  var downX = 0, downY = 0, downT = 0, downMoved = false;
+  var lastTapT = 0, lastTapX = 0, lastTapY = 0;
+
   els.globe.addEventListener('pointerdown', function (ev) {
-    dragging = true;
-    dragLastX = ev.clientX; dragLastY = ev.clientY;
-    dragLastT = performance.now();
-    spinVelLon = 0; spinVelLat = 0;
-    els.globe.style.cursor = 'grabbing';
+    activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     els.globe.setPointerCapture(ev.pointerId);
+    if (activePointers.size === 2) {
+      var pts = Array.from(activePointers.values());
+      pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      pinchStartZoom = manualZoom;
+      dragging = false;
+    } else if (activePointers.size === 1) {
+      dragging = true;
+      dragLastX = ev.clientX; dragLastY = ev.clientY;
+      dragLastT = performance.now();
+      downX = ev.clientX; downY = ev.clientY; downT = performance.now();
+      downMoved = false;
+      spinVelLon = 0; spinVelLat = 0;
+      els.globe.style.cursor = 'grabbing';
+    }
   });
   els.globe.addEventListener('pointermove', function (ev) {
+    if (!activePointers.has(ev.pointerId)) return;
+    activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (activePointers.size === 2) {
+      var pts = Array.from(activePointers.values());
+      var dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (pinchStartDist > 0) setManualZoom(pinchStartZoom * dist / pinchStartDist);
+      manualUntilPerf = performance.now() + 8000;
+      return;
+    }
     if (!dragging) return;
+    if (Math.hypot(ev.clientX - downX, ev.clientY - downY) > 6) downMoved = true;
     var now = performance.now();
     var dx = ev.clientX - dragLastX;
     var dy = ev.clientY - dragLastY;
@@ -1693,28 +1891,71 @@ input[type="range"] { accent-color: var(--accent); }
     dragLastX = ev.clientX; dragLastY = ev.clientY; dragLastT = now;
     manualUntilPerf = now + 8000;
   });
-  function endDrag() {
-    if (!dragging) return;
+  function endPointer(ev) {
+    var wasPinching = activePointers.size >= 2;
+    activePointers.delete(ev.pointerId);
+    if (activePointers.size === 1) {
+      // Pinch -> single finger: resume dragging from the remaining point.
+      var pt = Array.from(activePointers.values())[0];
+      dragging = true;
+      dragLastX = pt.x; dragLastY = pt.y; dragLastT = performance.now();
+      downMoved = true;
+      return;
+    }
+    if (activePointers.size > 0) return;
+    var wasDragging = dragging;
     dragging = false;
     els.globe.style.cursor = 'grab';
-    // cap inertia so a flick does not spin forever
     spinVelLon = Math.max(-90, Math.min(90, spinVelLon));
     spinVelLat = Math.max(-45, Math.min(45, spinVelLat));
     manualUntilPerf = performance.now() + 8000;
+    // Double-tap (touch): focus a callout, or reset zoom elsewhere.
+    if (ev.type === 'pointerup' && ev.pointerType === 'touch' &&
+        wasDragging && !wasPinching && !downMoved &&
+        performance.now() - downT < 350) {
+      var now = performance.now();
+      if (now - lastTapT < 380 &&
+          Math.hypot(ev.clientX - lastTapX, ev.clientY - lastTapY) < 44) {
+        if (!focusCalloutAt(ev.clientX, ev.clientY)) resetZoom();
+        lastTapT = 0;
+      } else {
+        lastTapT = now; lastTapX = ev.clientX; lastTapY = ev.clientY;
+      }
+    }
   }
-  els.globe.addEventListener('pointerup', endDrag);
-  els.globe.addEventListener('pointercancel', endDrag);
+  els.globe.addEventListener('pointerup', endPointer);
+  els.globe.addEventListener('pointercancel', endPointer);
   els.globe.addEventListener('wheel', function (ev) {
     ev.preventDefault();
-    manualZoom = Math.max(0.62, Math.min(1.75,
-      manualZoom * (ev.deltaY < 0 ? 1.09 : 0.92)));
+    setManualZoom(manualZoom * (ev.deltaY < 0 ? 1.09 : 0.92));
     manualUntilPerf = performance.now() + 8000;
   }, { passive: false });
-  els.globe.addEventListener('dblclick', function () {
-    manualZoom = 1;
-    spinVelLon = 0; spinVelLat = 0;
-    manualUntilPerf = 0;
+  els.globe.addEventListener('dblclick', function (ev) {
+    // Double-click a callout label to focus it; elsewhere resets zoom.
+    if (!focusCalloutAt(ev.clientX, ev.clientY)) resetZoom();
   });
+
+  $('zoom-in').addEventListener('click', function () {
+    setManualZoom(manualZoom * 1.25);
+    manualUntilPerf = performance.now() + 8000;
+  });
+  $('zoom-out').addEventListener('click', function () {
+    setManualZoom(manualZoom * 0.8);
+    manualUntilPerf = performance.now() + 8000;
+  });
+  $('zoom-reset').addEventListener('click', resetZoom);
+  $('set-zoom').addEventListener('input', function (ev) {
+    setManualZoom(Number(ev.target.value) / 100);
+    manualUntilPerf = performance.now() + 8000;
+  });
+
+  // Device-appropriate control hints.
+  document.body.dataset.device = isTouchDevice ? 'touch' : 'mouse';
+  if (els.hint) {
+    els.hint.textContent = isTouchDevice
+      ? 'スワイプ: 地球を回す / ピンチ: 拡大縮小 / ラベルをダブルタップ: フォーカス'
+      : 'ドラッグ: 地球を回す / ホイール: 拡大縮小 / ラベルをダブルクリック: フォーカス / S: 設定 / H: UI切替 / F: 全画面';
+  }
 
   // ---------- boot ----------
   bindSettings();

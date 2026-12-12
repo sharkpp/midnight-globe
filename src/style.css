@@ -242,18 +242,62 @@ input[type="range"] { accent-color: var(--accent); }
 .note code { font-family: var(--mono); color: var(--accent); }
 .sync-detail { font-size: 12px; color: var(--muted); line-height: 1.8; font-family: var(--mono); }
 
-@media (max-width: 1100px) {
+/* zoom controls */
+#zoom-controls {
+  position: fixed; left: 18px; bottom: 54px; z-index: 10;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  transition: opacity .35s ease;
+}
+#zoom-controls button {
+  width: 42px; height: 42px; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--panel-border); background: var(--panel);
+  color: var(--accent); font-size: 19px; line-height: 1;
+  backdrop-filter: blur(8px); box-shadow: 0 0 14px rgba(0,0,0,.45);
+}
+#zoom-controls button:hover { border-color: var(--accent); box-shadow: 0 0 16px var(--accent-dim); }
+#zoom-value {
+  font-family: var(--mono); font-size: 11px; color: var(--muted);
+  background: var(--panel); border: 1px solid var(--panel-border);
+  border-radius: 8px; padding: 2px 0; width: 42px; text-align: center;
+}
+body[data-ui="hidden"] #zoom-controls { opacity: 0; pointer-events: none; }
+body[data-device="touch"] #zoom-controls button { width: 54px; height: 54px; font-size: 23px; }
+body[data-device="touch"] #zoom-value { width: 54px; font-size: 12px; }
+body[data-device="touch"] #settings-button { width: 56px; height: 56px; font-size: 25px; }
+body[data-device="touch"] .tz-row { padding: 11px 8px; }
+
+/* landscape: next-midnight panel on the left, list on the right */
+@media (orientation: landscape) and (max-width: 1100px) {
   #tz-panel { display: none; }
   #next-panel { width: 288px; }
   .next-countdown { font-size: 44px; }
 }
-@media (max-width: 640px) {
+@media (orientation: landscape) and (max-height: 560px) {
+  #next-panel { width: 262px; padding: 12px 14px; }
+  .next-countdown { font-size: 36px; }
+  #tz-panel { max-height: 82vh; }
+  .brand h1 { font-size: 16px; }
+  .top-clock-value { font-size: 21px; }
+}
+
+/* portrait: globe up top, next-midnight panel at the bottom */
+@media (orientation: portrait) {
   #hud-top { padding: 12px 14px; }
-  .brand h1 { font-size: 15px; }
+  .brand h1 { font-size: 15px; letter-spacing: 0.2em; }
   .brand p { display: none; }
+  .brand-mark { width: 32px; height: 32px; }
   .top-clock-value { font-size: 20px; }
-  #next-panel { left: 12px; right: 12px; width: auto; top: auto; bottom: 64px; transform: none; }
-  .next-countdown { font-size: 40px; }
+  #next-panel {
+    left: 12px; right: 12px; width: auto;
+    top: auto; bottom: 52px; transform: none;
+    max-height: 38vh; overflow-y: auto;
+  }
+  .next-countdown { font-size: 42px; }
+  #tz-panel {
+    right: 12px; top: 84px; transform: none;
+    width: min(300px, 74vw); max-height: 30vh;
+  }
+  #zoom-controls { left: 12px; bottom: auto; top: 96px; }
   #hud-bottom { padding: 10px 14px; }
   .bottom-hint { display: none; }
 }
