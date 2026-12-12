@@ -196,8 +196,10 @@
   var spinVelLon = 0, spinVelLat = 0; // deg/sec, for inertia after a drag
   var manualUntilPerf = 0; // auto rotation/focus paused until this time
   var lastCalloutBoxes = []; // hit boxes from the latest frame, for dblclick focus
-  var isTouchDevice = window.matchMedia('(pointer: coarse)').matches ||
-    navigator.maxTouchPoints > 0;
+  // Primary pointer decides: a touch-capable PC (mouse primary) stays in
+  // PC mode even though maxTouchPoints > 0; phones/tablets are coarse.
+  var coarsePointer = window.matchMedia('(pointer: coarse)');
+  var isTouchDevice = coarsePointer.matches;
 
   function resize() {
     view.dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1186,12 +1188,20 @@
     manualUntilPerf = performance.now() + 8000;
   });
 
-  // Device-appropriate control hints.
-  document.body.dataset.device = isTouchDevice ? 'touch' : 'mouse';
-  if (els.hint) {
-    els.hint.textContent = isTouchDevice
-      ? 'スワイプ: 地球を回す / ピンチ: 拡大縮小 / ラベルをダブルタップ: フォーカス'
-      : 'ドラッグ: 地球を回す / ホイール: 拡大縮小 / ラベルをダブルクリック: フォーカス / S: 設定 / H: UI切替 / F: 全画面';
+  // Device-appropriate control hints; follow primary-pointer changes
+  // (e.g. a mouse connected to a tablet) without a reload.
+  function applyDeviceMode() {
+    isTouchDevice = coarsePointer.matches;
+    document.body.dataset.device = isTouchDevice ? 'touch' : 'mouse';
+    if (els.hint) {
+      els.hint.textContent = isTouchDevice
+        ? 'スワイプ: 地球を回す / ピンチ: 拡大縮小 / ラベルをダブルタップ: フォーカス'
+        : 'ドラッグ: 地球を回す / ホイール: 拡大縮小 / ラベルをダブルクリック: フォーカス / S: 設定 / H: UI切替 / F: 全画面';
+    }
+  }
+  applyDeviceMode();
+  if (coarsePointer.addEventListener) {
+    coarsePointer.addEventListener('change', applyDeviceMode);
   }
 
   // ---------- boot ----------
