@@ -49,7 +49,7 @@
 <footer id="hud-bottom" class="hud">
   <div id="local-clock" class="bottom-item"></div>
   <div id="focus-status" class="bottom-item"></div>
-  <div class="bottom-hint">S: 設定 / H: UI切替 / F: 全画面</div>
+  <div class="bottom-hint">ドラッグ: 地球を回す / ホイール: 拡大縮小 / ダブルクリック: 戻す / S: 設定 / H: UI切替 / F: 全画面</div>
 </footer>
 
 <div id="countdown-overlay" hidden>
@@ -117,6 +117,14 @@
       </label>
       <label class="check"><input type="checkbox" id="set-graticule"> 緯度経度線を表示</label>
       <label class="check"><input type="checkbox" id="set-terminator"> 昼夜の境目（太陽方向）を表示</label>
+      <label class="check"><input type="checkbox" id="set-callouts"> 引出線ラベルで時刻を表示</label>
+      <label>引出線ラベルの密度
+        <select id="set-callout-density">
+          <option value="all">すべての時間帯</option>
+          <option value="hourly">1時間刻みのみ</option>
+          <option value="sparse">3時間刻みのみ</option>
+        </select>
+      </label>
       <label class="check"><input type="checkbox" id="set-auto-focus"> 0時が近づいたら地球を向ける</label>
       <label>フォーカス開始（0時の何秒前）
         <select id="set-focus-lead">

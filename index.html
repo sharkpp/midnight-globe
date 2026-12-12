@@ -308,7 +308,7 @@ input[type="range"] { accent-color: var(--accent); }
 <footer id="hud-bottom" class="hud">
   <div id="local-clock" class="bottom-item"></div>
   <div id="focus-status" class="bottom-item"></div>
-  <div class="bottom-hint">S: 設定 / H: UI切替 / F: 全画面</div>
+  <div class="bottom-hint">ドラッグ: 地球を回す / ホイール: 拡大縮小 / ダブルクリック: 戻す / S: 設定 / H: UI切替 / F: 全画面</div>
 </footer>
 
 <div id="countdown-overlay" hidden>
@@ -376,6 +376,14 @@ input[type="range"] { accent-color: var(--accent); }
       </label>
       <label class="check"><input type="checkbox" id="set-graticule"> 緯度経度線を表示</label>
       <label class="check"><input type="checkbox" id="set-terminator"> 昼夜の境目（太陽方向）を表示</label>
+      <label class="check"><input type="checkbox" id="set-callouts"> 引出線ラベルで時刻を表示</label>
+      <label>引出線ラベルの密度
+        <select id="set-callout-density">
+          <option value="all">すべての時間帯</option>
+          <option value="hourly">1時間刻みのみ</option>
+          <option value="sparse">3時間刻みのみ</option>
+        </select>
+      </label>
       <label class="check"><input type="checkbox" id="set-auto-focus"> 0時が近づいたら地球を向ける</label>
       <label>フォーカス開始（0時の何秒前）
         <select id="set-focus-lead">
@@ -706,6 +714,7 @@ input[type="range"] { accent-color: var(--accent); }
     seconds: true, hour12: false, cityEn: false,
     rotationSpeed: 1.6, tilt: 16, graticule: true, terminator: true,
     autoFocus: true, focusLeadSec: 120,
+    callouts: true, calloutDensity: 'all',
     countdownSec: 10, effects: 'normal', sound: false,
     syncIntervalSec: 60
   };
@@ -883,6 +892,11 @@ input[type="range"] { accent-color: var(--accent); }
   var centerLon = 139.7; // start looking at Japan
   var centerLat = settings.tilt;
   var zoom = 1;
+  var manualZoom = 1;
+  var dragging = false;
+  var dragLastX = 0, dragLastY = 0, dragLastT = 0;
+  var spinVelLon = 0, spinVelLat = 0; // deg/sec, for inertia after a drag
+  var manualUntilPerf = 0; // auto rotation/focus paused until this time
 
   function resize() {
     view.dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -893,7 +907,7 @@ input[type="range"] { accent-color: var(--accent); }
     gtx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
     ftx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
     view.cx = view.w / 2; view.cy = view.h / 2;
-    view.radius = Math.min(view.w, view.h) * 0.42;
+    view.radius = Math.min(view.w, view.h) * 0.365;
   }
   window.addEventListener('resize', resize);
   resize();
@@ -914,7 +928,7 @@ input[type="range"] { accent-color: var(--accent); }
     var phi0 = centerLat * DEG;
     var cosc = Math.sin(phi0) * Math.sin(phi) + Math.cos(phi0) * Math.cos(phi) * Math.cos(lam);
     if (cosc < 0.02) return null;
-    var r = view.radius * zoom;
+    var r = view.radius * zoom * manualZoom;
     return {
       x: view.cx + r * Math.cos(phi) * Math.sin(lam),
       y: view.cy - r * (Math.cos(phi0) * Math.sin(phi) - Math.sin(phi0) * Math.cos(phi) * Math.cos(lam)),
@@ -922,9 +936,9 @@ input[type="range"] { accent-color: var(--accent); }
     };
   }
 
-  function drawGlobe(nowMs, focusGroup, focusStrength) {
+  function drawGlobe(nowMs, focusGroup, focusStrength, groups) {
     var rgb = ACCENT_RGB[settings.accent] || ACCENT_RGB.cyan;
-    var r = view.radius * zoom;
+    var r = view.radius * zoom * manualZoom;
     gtx.clearRect(0, 0, view.w, view.h);
 
     // starfield (deterministic pseudo-random)
@@ -1071,13 +1085,121 @@ input[type="range"] { accent-color: var(--accent); }
     gtx.lineDashOffset = -nowMs / 90;
     gtx.stroke();
     gtx.restore();
+
+    if (groups) drawCallouts(groups, focusGroup, nowMs, rgb, r);
+  }
+
+  // Leader-line labels: one per visible timezone area, pointing from the
+  // band's anchor point on the globe out to a label box around it.
+  function drawCallouts(groups, focusGroup, nowMs, rgb, r) {
+    if (!settings.callouts) return;
+    var next = groups[0];
+    var items = [];
+    groups.forEach(function (g) {
+      if (settings.calloutDensity === 'hourly' && g.offsetMin % 60 !== 0 && g !== next && g !== focusGroup) return;
+      if (settings.calloutDensity === 'sparse' && g.offsetMin % 180 !== 0 && g !== next && g !== focusGroup) return;
+      var latSum = 0;
+      g.cities.forEach(function (c) { latSum += c.lat; });
+      var anchorLat = Math.max(-48, Math.min(58, latSum / g.cities.length));
+      var anchorLon = ((g.offsetMin / 4 + 540) % 360) - 180; // band center meridian
+      var p = project(anchorLat, anchorLon);
+      if (!p || p.depth < 0.16) return;
+      var angle = Math.atan2(p.y - view.cy, p.x - view.cx);
+      items.push({
+        group: g, anchor: p, angle: angle,
+        x: view.cx + Math.cos(angle) * r * 1.34,
+        y: view.cy + Math.sin(angle) * r * 1.14,
+        hot: g === next || g === focusGroup
+      });
+    });
+    // Resolve vertical overlaps separately on each side.
+    [-1, 1].forEach(function (side) {
+      var sideItems = items.filter(function (it) {
+        return (it.x < view.cx ? -1 : 1) === side;
+      }).sort(function (a, b) { return a.y - b.y; });
+      var minGap = 40;
+      for (var i = 1; i < sideItems.length; i++) {
+        if (sideItems[i].y - sideItems[i - 1].y < minGap) {
+          sideItems[i].y = sideItems[i - 1].y + minGap;
+        }
+      }
+      var overflow = sideItems.length
+        ? sideItems[sideItems.length - 1].y - (view.h - 46) : 0;
+      if (overflow > 0) sideItems.forEach(function (it) { it.y -= overflow; });
+      sideItems.forEach(function (it) { it.y = Math.max(52, it.y); });
+    });
+
+    gtx.font = '600 12.5px ui-monospace, Consolas, monospace';
+    items.forEach(function (it) {
+      var g = it.group;
+      var local = new Date(nowMs + g.offsetMin * 60000);
+      var time = TC.formatClock({
+        hour: local.getUTCHours(), minute: local.getUTCMinutes(),
+        second: local.getUTCSeconds()
+      }, { seconds: settings.seconds, hour12: settings.hour12 });
+      var line1 = g.label + '  ' + time;
+      var line2 = g.cities.slice(0, 3).map(cityName).join('・') +
+        (g.cities.length > 3 ? ' +' + (g.cities.length - 3) : '');
+      var w = Math.max(gtx.measureText(line1).width, gtx.measureText(line2).width) + 20;
+      var h = 38;
+      var bx = Math.max(8, Math.min(view.w - w - 8, it.x - w / 2));
+      var by = it.y - h / 2;
+      var edgeX = it.x < view.cx ? bx + w : bx;
+      var elbowX = view.cx + Math.cos(it.angle) * r * 1.07;
+      var elbowY = view.cy + Math.sin(it.angle) * r * 1.07;
+
+      // leader line: anchor -> elbow -> label edge
+      gtx.beginPath();
+      gtx.moveTo(it.anchor.x, it.anchor.y);
+      gtx.lineTo(elbowX, elbowY);
+      gtx.lineTo(edgeX, it.y);
+      gtx.strokeStyle = rgba(rgb, it.hot ? 0.95 : 0.38);
+      gtx.lineWidth = it.hot ? 1.7 : 1;
+      if (it.hot) { gtx.shadowColor = rgba(rgb, 0.9); gtx.shadowBlur = 8; }
+      gtx.stroke();
+      gtx.shadowBlur = 0;
+      gtx.beginPath();
+      gtx.arc(it.anchor.x, it.anchor.y, it.hot ? 3.6 : 2.4, 0, Math.PI * 2);
+      gtx.fillStyle = it.hot ? '#ffffff' : rgba(rgb, 0.8);
+      gtx.fill();
+
+      // label box
+      gtx.beginPath();
+      if (gtx.roundRect) gtx.roundRect(bx, by, w, h, 8); else gtx.rect(bx, by, w, h);
+      gtx.fillStyle = it.hot ? 'rgba(4,26,48,0.92)' : 'rgba(2,12,27,0.78)';
+      gtx.fill();
+      gtx.strokeStyle = rgba(rgb, it.hot ? 0.95 : 0.35);
+      gtx.lineWidth = it.hot ? 1.5 : 1;
+      gtx.stroke();
+      gtx.fillStyle = it.hot ? '#ffffff' : 'rgba(226,243,255,0.92)';
+      gtx.fillText(line1, bx + 10, by + 16);
+      gtx.font = '11px sans-serif';
+      gtx.fillStyle = 'rgba(150,185,210,0.95)';
+      gtx.fillText(line2, bx + 10, by + 31);
+      gtx.font = '600 12.5px ui-monospace, Consolas, monospace';
+    });
   }
 
   // ---------- fireworks ----------
   var particles = [];
   var rockets = [];
-  var celebrationUntil = 0;
+  // Deadlines use performance.now(), NOT display time: demo mode shifts
+  // display time into the future, and comparing against it made fireworks
+  // run forever after the demo was cancelled.
+  var celebrationUntilPerf = 0;
   var celebrationNewYear = false;
+  var celebrationGroup = null;
+  var celebrationShownUntilPerf = 0;
+  var celebrationCardSecond = -1;
+
+  function clearFx() {
+    particles = [];
+    rockets = [];
+    celebrationUntilPerf = 0;
+    celebrationShownUntilPerf = 0;
+    celebrationGroup = null;
+    els.celebration.hidden = true;
+  }
 
   function launchFirework(big) {
     var rgb = celebrationNewYear && Math.random() < 0.6
@@ -1105,9 +1227,9 @@ input[type="range"] { accent-color: var(--accent); }
       });
     }
   }
-  function drawFx(nowMs) {
+  function drawFx(nowMs, perfNow) {
     ftx.clearRect(0, 0, view.w, view.h);
-    if (nowMs < celebrationUntil) {
+    if (celebrationNewYear && perfNow < celebrationUntilPerf) {
       var rate = celebrationNewYear ? 0.30 : 0.16;
       if (settings.effects === 'max') rate *= 1.8;
       if (settings.effects === 'low') rate *= 0.45;
@@ -1132,7 +1254,7 @@ input[type="range"] { accent-color: var(--accent); }
       return true;
     });
     // confetti for new year
-    if (celebrationNewYear && nowMs < celebrationUntil && Math.random() < 0.5) {
+    if (celebrationNewYear && perfNow < celebrationUntilPerf && Math.random() < 0.5) {
       particles.push({
         x: Math.random() * view.w, y: -8,
         vx: (Math.random() - 0.5) * 1.6, vy: 1.6 + Math.random() * 2.2,
@@ -1263,10 +1385,16 @@ input[type="range"] { accent-color: var(--accent); }
 
   function startCelebration(group, nowMs) {
     celebrationNewYear = group.isNewYearNext;
-    var durSec = celebrationNewYear ? 14 : 7;
+    celebrationGroup = group;
+    celebrationCardSecond = -1;
+    // Fireworks are for the new year only; an ordinary midnight just
+    // shows the 00:00 title briefly.
+    var durSec = celebrationNewYear ? 14 : 0;
     if (settings.effects === 'low') durSec *= 0.6;
     if (settings.effects === 'max') durSec *= 1.4;
-    celebrationUntil = nowMs + durSec * 1000;
+    celebrationUntilPerf = performance.now() + durSec * 1000;
+    celebrationShownUntilPerf = performance.now() +
+      (celebrationNewYear ? 9000 : 4000);
     els.celebration.hidden = false;
     els.celebration.className = celebrationNewYear ? 'new-year' : '';
     els.celebrationTitle.textContent = celebrationNewYear ? 'HAPPY NEW YEAR' : '00:00';
@@ -1275,18 +1403,18 @@ input[type="range"] { accent-color: var(--accent); }
       ? year + '年 — ' + group.label + ' の地域が新年を迎えました'
       : group.label + ' の地域が0時を迎えました';
     els.celebrationCities.innerHTML = cityCardsHtml(group, nowMs);
-    // flash
-    els.flash.style.transition = 'none';
-    els.flash.style.opacity = settings.effects === 'low' ? '0.25' : '0.55';
-    requestAnimationFrame(function () {
-      els.flash.style.transition = 'opacity 900ms ease-out';
-      els.flash.style.opacity = '0';
-    });
-    for (var i = 0; i < (celebrationNewYear ? 7 : 4); i++) {
-      setTimeout(function () { launchFirework(celebrationNewYear); }, i * 220);
+    if (celebrationNewYear) {
+      els.flash.style.transition = 'none';
+      els.flash.style.opacity = settings.effects === 'low' ? '0.25' : '0.55';
+      requestAnimationFrame(function () {
+        els.flash.style.transition = 'opacity 900ms ease-out';
+        els.flash.style.opacity = '0';
+      });
+      for (var i = 0; i < 7; i++) {
+        setTimeout(function () { launchFirework(true); }, i * 220);
+      }
     }
     chime(celebrationNewYear);
-    setTimeout(function () { els.celebration.hidden = true; }, Math.min(durSec, 9) * 1000);
   }
 
   // ---------- main loop ----------
@@ -1338,7 +1466,17 @@ input[type="range"] { accent-color: var(--accent); }
       focusGroup = next;
     }
     var focusStrength = 0;
-    if (focusGroup) {
+    var manualActive = dragging || perfNow < manualUntilPerf ||
+      Math.abs(spinVelLon) > 0.4 || Math.abs(spinVelLat) > 0.4;
+    if (manualActive) {
+      if (!dragging) {
+        centerLon = ((centerLon + spinVelLon * dt + 540) % 360) - 180;
+        centerLat = Math.max(-62, Math.min(62, centerLat + spinVelLat * dt));
+        var decay = Math.pow(0.12, dt);
+        spinVelLon *= decay; spinVelLat *= decay;
+      }
+      if (focusGroup) focusStrength = 0.8;
+    } else if (focusGroup) {
       var lead = settings.focusLeadSec * 1000;
       focusStrength = focusGroup === next
         ? Math.max(0.35, Math.min(1, 1 - focusGroup.msUntil / lead))
@@ -1374,8 +1512,23 @@ input[type="range"] { accent-color: var(--accent); }
       lastCountdownShown = null;
     }
 
-    drawGlobe(nowMs, focusGroup, focusStrength);
-    drawFx(nowMs);
+    // Celebration overlay: keep its city clocks ticking (they used to be
+    // frozen at 00:00:00) and hide it on a performance.now() deadline.
+    if (celebrationGroup) {
+      if (perfNow >= celebrationShownUntilPerf) {
+        els.celebration.hidden = true;
+        celebrationGroup = null;
+      } else {
+        var csec = Math.floor(nowMs / 1000);
+        if (csec !== celebrationCardSecond) {
+          celebrationCardSecond = csec;
+          els.celebrationCities.innerHTML = cityCardsHtml(celebrationGroup, nowMs);
+        }
+      }
+    }
+
+    drawGlobe(nowMs, focusGroup, focusStrength, groups);
+    drawFx(nowMs, perfNow);
     renderHud(nowMs, groups, focusGroup);
   }
 
@@ -1391,7 +1544,8 @@ input[type="range"] { accent-color: var(--accent); }
     var map = [
       ['set-ui-mode', 'uiMode'], ['set-accent', 'accent'], ['set-list-sort', 'listSort'],
       ['set-focus-lead', 'focusLeadSec', Number], ['set-countdown-sec', 'countdownSec', Number],
-      ['set-effects', 'effects'], ['set-sync-interval', 'syncIntervalSec', Number]
+      ['set-effects', 'effects'], ['set-sync-interval', 'syncIntervalSec', Number],
+      ['set-callout-density', 'calloutDensity']
     ];
     map.forEach(function (entry) {
       var el = $(entry[0]);
@@ -1406,7 +1560,7 @@ input[type="range"] { accent-color: var(--accent); }
     var checks = [
       ['set-show-list', 'showList'], ['set-seconds', 'seconds'], ['set-hour12', 'hour12'],
       ['set-city-en', 'cityEn'], ['set-graticule', 'graticule'], ['set-terminator', 'terminator'],
-      ['set-auto-focus', 'autoFocus'], ['set-sound', 'sound']
+      ['set-auto-focus', 'autoFocus'], ['set-sound', 'sound'], ['set-callouts', 'callouts']
     ];
     checks.forEach(function (entry) {
       var el = $(entry[0]);
@@ -1450,6 +1604,7 @@ input[type="range"] { accent-color: var(--accent); }
   // demo jumps
   function setDemo(targetDisplayMs) {
     demoShiftMs = targetDisplayMs - correctedNow();
+    clearFx();
     groupsCache = null; lastListSecond = -1;
     els.demoBanner.hidden = false;
     prevNext = null;
@@ -1482,6 +1637,7 @@ input[type="range"] { accent-color: var(--accent); }
   });
   $('demo-exit').addEventListener('click', function () {
     demoShiftMs = 0;
+    clearFx();
     groupsCache = null; lastListSecond = -1;
     els.demoBanner.hidden = true;
     prevNext = null;
@@ -1510,6 +1666,54 @@ input[type="range"] { accent-color: var(--accent); }
       if (document.fullscreenElement) document.exitFullscreen();
       else document.documentElement.requestFullscreen().catch(function () {});
     }
+  });
+
+  // ---------- manual globe rotation ----------
+  els.globe.style.cursor = 'grab';
+  els.globe.style.touchAction = 'none';
+  els.globe.addEventListener('pointerdown', function (ev) {
+    dragging = true;
+    dragLastX = ev.clientX; dragLastY = ev.clientY;
+    dragLastT = performance.now();
+    spinVelLon = 0; spinVelLat = 0;
+    els.globe.style.cursor = 'grabbing';
+    els.globe.setPointerCapture(ev.pointerId);
+  });
+  els.globe.addEventListener('pointermove', function (ev) {
+    if (!dragging) return;
+    var now = performance.now();
+    var dx = ev.clientX - dragLastX;
+    var dy = ev.clientY - dragLastY;
+    var k = 110 / Math.max(120, view.radius * zoom * manualZoom); // deg per px
+    centerLon = ((centerLon - dx * k + 540) % 360) - 180;
+    centerLat = Math.max(-62, Math.min(62, centerLat + dy * k));
+    var dtSec = Math.max(1, now - dragLastT) / 1000;
+    spinVelLon = -dx * k / dtSec;
+    spinVelLat = dy * k / dtSec;
+    dragLastX = ev.clientX; dragLastY = ev.clientY; dragLastT = now;
+    manualUntilPerf = now + 8000;
+  });
+  function endDrag() {
+    if (!dragging) return;
+    dragging = false;
+    els.globe.style.cursor = 'grab';
+    // cap inertia so a flick does not spin forever
+    spinVelLon = Math.max(-90, Math.min(90, spinVelLon));
+    spinVelLat = Math.max(-45, Math.min(45, spinVelLat));
+    manualUntilPerf = performance.now() + 8000;
+  }
+  els.globe.addEventListener('pointerup', endDrag);
+  els.globe.addEventListener('pointercancel', endDrag);
+  els.globe.addEventListener('wheel', function (ev) {
+    ev.preventDefault();
+    manualZoom = Math.max(0.62, Math.min(1.75,
+      manualZoom * (ev.deltaY < 0 ? 1.09 : 0.92)));
+    manualUntilPerf = performance.now() + 8000;
+  }, { passive: false });
+  els.globe.addEventListener('dblclick', function () {
+    manualZoom = 1;
+    spinVelLon = 0; spinVelLat = 0;
+    manualUntilPerf = 0;
   });
 
   // ---------- boot ----------
