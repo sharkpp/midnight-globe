@@ -74,9 +74,15 @@
   <button id="zoom-in" type="button" aria-label="拡大" title="拡大 (+)">＋</button>
   <div id="zoom-value">100%</div>
   <button id="zoom-out" type="button" aria-label="縮小" title="縮小 (-)">−</button>
-  <button id="zoom-reset" type="button" aria-label="縮尺をリセット" title="縮尺リセット (0)">⌂</button>
+  <button id="zoom-reset" type="button" aria-label="縮尺をリセット" title="縮尺リセット (0)">リセット</button>
   <button id="next-toggle" type="button" aria-pressed="true" title="NEXT MIDNIGHT表示切替 (N)">0:00</button>
+  <div class="tz-nav">
+    <button id="tz-prev" type="button" aria-label="前のタイムゾーンへ" title="前のタイムゾーンへ (←)">◀</button>
+    <button id="tz-next" type="button" aria-label="次のタイムゾーンへ" title="次のタイムゾーンへ (→)">▶</button>
+  </div>
 </div>
+
+<div id="tz-toast" hidden></div>
 
 <button id="settings-button" type="button" aria-label="設定を開く" title="設定 (S)">⚙</button>
 
@@ -86,6 +92,8 @@
     <button id="settings-close" type="button" aria-label="設定を閉じる">✕</button>
   </div>
   <div class="settings-body">
+    <p class="note settings-saved-note">設定は自動で保存されます（localStorage）</p>
+    <button id="settings-reset" type="button" class="wide-button danger">設定を初期化</button>
     <fieldset>
       <legend>表示</legend>
       <label>言語 / Language
@@ -217,7 +225,6 @@
       <p class="note">表示時刻だけをずらすデモです。実際の時計には影響しません。</p>
     </fieldset>
 
-    <button id="settings-reset" type="button" class="wide-button danger">設定を初期化</button>
     <p class="note">URLパラメータ: <code>?ui=button</code> / <code>?ui=hidden</code> で起動時のUIモードを指定できます（サイネージ用）。</p>
   </div>
 </aside>

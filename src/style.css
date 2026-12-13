@@ -260,6 +260,25 @@ input[type="range"] { accent-color: var(--accent); }
 }
 #zoom-controls button:hover { border-color: var(--accent); box-shadow: 0 0 16px var(--accent-dim); }
 #next-toggle { font-family: var(--mono); font-size: 12px !important; }
+#zoom-reset { width: 62px; font-size: 12.5px; font-weight: 600; letter-spacing: 0.04em; }
+body[data-device="touch"] #zoom-reset { width: 72px; font-size: 14px; }
+.tz-nav { display: flex; gap: 6px; }
+.tz-nav button { width: 28px; font-size: 13px; }
+body[data-device="touch"] .tz-nav button { width: 33px; }
+.settings-saved-note { margin: 2px 0 4px; }
+#tz-toast {
+  position: fixed; left: 50%; bottom: 104px; transform: translateX(-50%);
+  z-index: 9; pointer-events: none; white-space: nowrap;
+  background: var(--panel); border: 1px solid var(--panel-border);
+  color: var(--text); border-radius: 999px; padding: 9px 18px;
+  font-size: 14px; backdrop-filter: blur(8px);
+  box-shadow: 0 0 18px var(--accent-dim);
+  transition: opacity .4s ease;
+}
+#tz-toast[hidden] { display: none; }
+@media (orientation: portrait) {
+  #tz-toast { bottom: auto; top: 72px; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; }
+}
 #next-toggle.off { opacity: 0.4; text-decoration: line-through; }
 #zoom-value {
   font-family: var(--mono); font-size: 11px; color: var(--muted);

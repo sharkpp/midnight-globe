@@ -8,7 +8,7 @@
   // ---------- settings ----------
   var DEFAULTS = {
     uiMode: 'full', accent: 'cyan', showList: true, listSort: 'soon',
-    language: 'ja', showNext: true, resumeDelaySec: 8,
+    language: 'ja', showNext: true, resumeDelaySec: 8, zoomScale: 1,
     seconds: true, hour12: false, cityEn: false,
     rotationSpeed: 1.6, tilt: 16, graticule: true, terminator: true,
     autoFocus: true, focusLeadSec: 120,
@@ -96,6 +96,8 @@
     '表示時刻だけをずらすデモです。実際の時計には影響しません。':
       'Demo that only shifts the displayed time. Your real clock is unaffected.',
     '設定を初期化': 'Reset settings',
+    'リセット': 'Reset',
+    '設定は自動で保存されます（localStorage）': 'Settings are saved automatically (localStorage)',
     'URLパラメータ:': 'URL parameters:',
     'で起動時のUIモードを指定できます（サイネージ用）。':
       'sets the startup UI mode (for signage). ?lang=en starts in English.'
@@ -108,6 +110,10 @@
     '拡大 (+)': 'Zoom in (+)', '縮小 (-)': 'Zoom out (-)',
     '縮尺リセット (0)': 'Reset scale (0)',
     'NEXT MIDNIGHT表示切替 (N)': 'Toggle NEXT MIDNIGHT (N)',
+    '前のタイムゾーンへ': 'Previous time zone',
+    '次のタイムゾーンへ': 'Next time zone',
+    '前のタイムゾーンへ (←)': 'Previous time zone (←)',
+    '次のタイムゾーンへ (→)': 'Next time zone (→)',
     '設定を開く': 'Open settings', '設定 (S)': 'Settings (S)',
     '設定': 'Settings', '設定を閉じる': 'Close settings'
   };
@@ -257,7 +263,7 @@
     celebrationSub: $('celebration-sub'), celebrationCities: $('celebration-cities'),
     demoBanner: $('demo-banner'), settings: $('settings'), settingsButton: $('settings-button'),
     zoomValue: $('zoom-value'), hint: $('control-hint'),
-    nextPanel: $('next-panel'), nextToggle: $('next-toggle')
+    nextPanel: $('next-panel'), nextToggle: $('next-toggle'), tzToast: $('tz-toast')
   };
 
   function cityName(city) {
@@ -900,9 +906,7 @@
   els.tzList.addEventListener('click', function (ev) {
     var row = ev.target.closest('.tz-row');
     if (!row) return;
-    manualFocusOffset = Number(row.dataset.offset);
-    manualFocusCenter = null;
-    manualFocusUntil = performance.now() + 15000;
+    focusTimezone(Number(row.dataset.offset), null);
   });
 
   // ---------- focus / celebration state ----------
@@ -1164,8 +1168,12 @@
   $('settings-close').addEventListener('click', function () { toggleSettings(false); });
   $('sync-now').addEventListener('click', function () { syncClock(); });
   $('settings-reset').addEventListener('click', function () {
+    if (!window.confirm(t('設定をすべて初期化しますか？',
+        'Reset all settings to defaults?'))) return;
     settings = Object.assign({}, DEFAULTS);
     saveSettings(); bindSettings(); applySettings(); scheduleSync();
+    resetZoom();
+    manualFocusOffset = null; manualFocusCenter = null;
   });
 
   // demo jumps
@@ -1239,6 +1247,10 @@
       setManualZoom(manualZoom * 0.87);
     } else if (key === '0') {
       resetZoom();
+    } else if (key === 'arrowleft') {
+      stepTimezone(-1);
+    } else if (key === 'arrowright') {
+      stepTimezone(1);
     } else if (key === 'f') {
       if (document.fullscreenElement) document.exitFullscreen();
       else document.documentElement.requestFullscreen().catch(function () {});
@@ -1251,11 +1263,56 @@
     return (fromPerf != null ? fromPerf : performance.now()) +
       settings.resumeDelaySec * 1000;
   }
+  var zoomSaveTimer = null;
   function setManualZoom(z) {
     manualZoom = Math.max(0.5, Math.min(2.6, z));
     if (els.zoomValue) els.zoomValue.textContent = Math.round(manualZoom * 100) + '%';
     var slider = $('set-zoom');
     if (slider) slider.value = Math.round(manualZoom * 100);
+    settings.zoomScale = manualZoom;
+    if (zoomSaveTimer) clearTimeout(zoomSaveTimer);
+    zoomSaveTimer = setTimeout(saveSettings, 250);
+  }
+
+  // Focus a timezone group (from buttons, list, or callout labels).
+  var tzToastTimer = null;
+  function focusTimezone(offsetMin, center) {
+    manualFocusOffset = offsetMin;
+    manualFocusCenter = center || null;
+    manualFocusUntil = settings.resumeDelaySec === 0
+      ? Infinity
+      : performance.now() + Math.max(20000, settings.resumeDelaySec * 1000);
+    manualUntilPerf = 0; // let the focus rotation run
+    spinVelLon = 0; spinVelLat = 0;
+    if (groupsCache && els.tzToast) {
+      var g = groupsCache.find(function (x) { return x.offsetMin === offsetMin; });
+      if (g) {
+        var local = new Date(displayNow() + g.offsetMin * 60000);
+        var time = TC.formatClock({
+          hour: local.getUTCHours(), minute: local.getUTCMinutes(),
+          second: local.getUTCSeconds()
+        }, { seconds: settings.seconds, hour12: settings.hour12 });
+        els.tzToast.textContent = g.label + '  ' + time + '  ' +
+          cityJoin(g.cities.slice(0, 4).map(cityName)) +
+          (g.cities.length > 4 ? ' +' + (g.cities.length - 4) : '');
+        els.tzToast.hidden = false;
+        if (tzToastTimer) clearTimeout(tzToastTimer);
+        tzToastTimer = setTimeout(function () { els.tzToast.hidden = true; }, 2600);
+      }
+    }
+  }
+  // Step through timezones in midnight order (soonest first).
+  function stepTimezone(dir) {
+    if (!groupsCache || !groupsCache.length) return;
+    var idx = 0;
+    if (manualFocusOffset != null && performance.now() < manualFocusUntil) {
+      var found = groupsCache.findIndex(function (g) {
+        return g.offsetMin === manualFocusOffset;
+      });
+      if (found >= 0) idx = found;
+    }
+    var next = groupsCache[(idx + dir + groupsCache.length) % groupsCache.length];
+    focusTimezone(next.offsetMin, null);
   }
   function resetZoom() {
     setManualZoom(1);
@@ -1266,13 +1323,9 @@
     for (var i = lastCalloutBoxes.length - 1; i >= 0; i--) {
       var b = lastCalloutBoxes[i];
       if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
-        manualFocusOffset = b.offsetMin;
-        manualFocusCenter = b.lon != null
+        focusTimezone(b.offsetMin, b.lon != null
           ? { lon: b.lon, lat: Math.max(-40, Math.min(50, b.lat * 0.8)) }
-          : null;
-        manualFocusUntil = performance.now() + 20000;
-        manualUntilPerf = 0; // let the focus rotation run
-        spinVelLon = 0; spinVelLat = 0;
+          : null);
         return true;
       }
     }
@@ -1381,6 +1434,8 @@
     manualUntilPerf = resumeDeadline();
   });
   $('zoom-reset').addEventListener('click', resetZoom);
+  $('tz-prev').addEventListener('click', function () { stepTimezone(-1); });
+  $('tz-next').addEventListener('click', function () { stepTimezone(1); });
   els.nextToggle.addEventListener('click', function () {
     settings.showNext = !settings.showNext;
     saveSettings(); applySettings();
@@ -1410,6 +1465,7 @@
 
   // ---------- boot ----------
   bindSettings();
+  setManualZoom(settings.zoomScale || 1);
   applySettings();
   renderSyncStatus();
   syncClock();
