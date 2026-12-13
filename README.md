@@ -92,3 +92,9 @@ node --test test/time-core.test.mjs
 
 陸地ドットは Natural Earth の陸地ポリゴン（world-atlas の land-110m）を
 1.4°格子でサンプリングして生成したものです。
+
+## ライセンス
+
+MIT License（[LICENSE](LICENSE) 参照）。
+
+陸地ドットデータは [Natural Earth](https://www.naturalearthdata.com/) の陸地ポリゴン（パブリックドメイン）から生成したものです。
