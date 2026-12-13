@@ -3,8 +3,14 @@
 地球をゆっくり回しながら、世界中のタイムゾーンの「0時（真夜中）」を
 カウントダウンするダーク＆サイバーなウェブアプリです。
 
-**公開版: https://sharkpp.github.io/midnight-globe/**
+**公開版: https://sharkpp.github.io/midnight-globe/**（Canary = `main` の最新）
 （`main` へのpushで GitHub Actions が自動デプロイします）
+
+バージョン切り替え:
+- Canary: https://sharkpp.github.io/midnight-globe/canary/
+- 最新リリース: https://sharkpp.github.io/midnight-globe/latest/
+- 過去リリース: https://sharkpp.github.io/midnight-globe/v1.5.0/ のようにタグ名のサブパス
+- 一覧: https://sharkpp.github.io/midnight-globe/versions.html
 
 `index.html` をブラウザで開くだけでも動きます（単一ファイル、ビルド不要、
 外部依存は時刻補正APIのみ）。
@@ -92,6 +98,18 @@ node --test test/time-core.test.mjs
 
 陸地ドットは Natural Earth の陸地ポリゴン（world-atlas の land-110m）を
 1.4°格子でサンプリングして生成したものです。
+
+## バージョン管理・リリース
+
+変更履歴は [CHANGELOG.md](CHANGELOG.md) に残します。リリース手順:
+
+1. `CHANGELOG.md` の Unreleased を新バージョンの節にし、`package.json` の version を上げる
+2. コミットして `main` にpush（Canaryが更新される）
+3. `git tag vX.Y.Z && git push origin vX.Y.Z`
+
+タグをpushすると、GitHub Release（リリースノートは CHANGELOG の該当節＋
+直前タグからのコミット一覧）と、GitHub Pages の `/latest/` および
+`/vX.Y.Z/` が自動で公開されます。
 
 ## ライセンス
 

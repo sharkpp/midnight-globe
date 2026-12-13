@@ -76,6 +76,7 @@
   <button id="zoom-out" type="button" aria-label="縮小" title="縮小 (-)">−</button>
   <button id="zoom-reset" type="button" aria-label="縮尺をリセット" title="縮尺リセット (0)">リセット</button>
   <button id="next-toggle" type="button" aria-pressed="true" title="NEXT MIDNIGHT表示切替 (N)">0:00</button>
+  <button id="fullscreen-toggle" type="button" aria-label="全画面表示切替" title="全画面表示切替 (F)">⛶</button>
   <div class="tz-nav">
     <button id="tz-prev" type="button" aria-label="前のタイムゾーンへ" title="前のタイムゾーンへ (←)">◀</button>
     <button id="tz-next" type="button" aria-label="次のタイムゾーンへ" title="次のタイムゾーンへ (→)">▶</button>
@@ -225,11 +226,13 @@
       <p class="note">表示時刻だけをずらすデモです。実際の時計には影響しません。</p>
     </fieldset>
 
+    <p class="note"><span id="version-line">MIDNIGHT GLOBE</span> · <a id="versions-link" href="versions.html">バージョン一覧</a></p>
     <p class="note">URLパラメータ: <code>?ui=button</code> / <code>?ui=hidden</code> で起動時のUIモードを指定できます（サイネージ用）。</p>
   </div>
 </aside>
 
 <script>
+window.APP_VERSION = '/*__VERSION__*/';
 /*__JS__*/
 </script>
 </body>

@@ -1,0 +1,30 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build release index.html
+        run: APP_VERSION="${GITHUB_REF_NAME}" node tools/build.mjs
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node tools/release-notes.mjs "${GITHUB_REF_NAME}" > /tmp/release-notes.md
+          cat /tmp/release-notes.md
+          gh release create "${GITHUB_REF_NAME}" index.html \
+            --title "MIDNIGHT GLOBE ${GITHUB_REF_NAME}" \
+            --notes-file /tmp/release-notes.md

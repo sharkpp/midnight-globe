@@ -20,6 +20,9 @@ let html = read('src/index.template.html');
 if (!html.includes('/*__CSS__*/') || !html.includes('/*__JS__*/')) {
   throw new Error('template placeholders missing');
 }
-html = html.replace('/*__CSS__*/', () => css).replace('/*__JS__*/', () => js);
+const version = process.env.APP_VERSION || 'dev';
+html = html.replace('/*__CSS__*/', () => css)
+  .replace('/*__JS__*/', () => js)
+  .replace('/*__VERSION__*/', () => version);
 writeFileSync(join(root, 'index.html'), html);
 console.log(`index.html written (${html.length} bytes)`);

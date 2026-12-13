@@ -1,8 +1,11 @@
 name: Deploy to GitHub Pages
 
+# The site root and /canary/ serve the latest main (Canary).
+# /latest/ serves the newest version tag, /vX.Y.Z/ each past release.
 on:
   push:
     branches: [main]
+    tags: ['v*.*.*']
   workflow_dispatch:
 
 permissions:
@@ -19,15 +22,36 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Build single-file index.html
-        run: node tools/build.mjs
-      - name: Stage site
+      - name: Build Canary and every tagged release
         run: |
-          mkdir -p _site
-          cp index.html _site/
+          set -euo pipefail
+          mkdir -p _site/canary
+          APP_VERSION="canary-$(git rev-parse --short HEAD)" node tools/build.mjs
+          cp index.html _site/canary/index.html
+          cp index.html _site/index.html
+          tags="$(git tag -l 'v*' --sort=v:refname)"
+          echo "tags: $tags"
+          for tag in $tags; do
+            rm -rf /tmp/release-src
+            mkdir -p /tmp/release-src "_site/$tag"
+            git archive "$tag" | tar -x -C /tmp/release-src
+            if [ -f /tmp/release-src/tools/build.mjs ]; then
+              (cd /tmp/release-src && APP_VERSION="$tag" node tools/build.mjs)
+            fi
+            cp /tmp/release-src/index.html "_site/$tag/index.html"
+          done
+          latest="$(echo "$tags" | tail -n 1)"
+          if [ -n "$latest" ]; then
+            mkdir -p _site/latest
+            cp "_site/$latest/index.html" _site/latest/index.html
+          fi
+          node tools/versions-page.mjs $tags
+          find _site -maxdepth 2 -type f | sort
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

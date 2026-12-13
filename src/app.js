@@ -97,6 +97,7 @@
       'Demo that only shifts the displayed time. Your real clock is unaffected.',
     '設定を初期化': 'Reset settings',
     'リセット': 'Reset',
+    'バージョン一覧': 'All versions',
     '設定は自動で保存されます（localStorage）': 'Settings are saved automatically (localStorage)',
     'URLパラメータ:': 'URL parameters:',
     'で起動時のUIモードを指定できます（サイネージ用）。':
@@ -110,6 +111,8 @@
     '拡大 (+)': 'Zoom in (+)', '縮小 (-)': 'Zoom out (-)',
     '縮尺リセット (0)': 'Reset scale (0)',
     'NEXT MIDNIGHT表示切替 (N)': 'Toggle NEXT MIDNIGHT (N)',
+    '全画面表示切替': 'Toggle fullscreen',
+    '全画面表示切替 (F)': 'Toggle fullscreen (F)',
     '前のタイムゾーンへ': 'Previous time zone',
     '次のタイムゾーンへ': 'Next time zone',
     '前のタイムゾーンへ (←)': 'Previous time zone (←)',
@@ -346,8 +349,15 @@
     document.body.dataset.orientation = portrait ? 'portrait' : 'landscape';
     if (portrait) {
       // Globe up top; the next-midnight panel sits at the bottom.
-      view.cx = view.w / 2; view.cy = view.h * 0.40;
-      view.radius = Math.min(view.w * 0.40, view.h * 0.29);
+      var smallP = view.w <= 760;
+      view.cx = view.w / 2; view.cy = view.h * (smallP ? 0.37 : 0.40);
+      view.radius = smallP
+        ? Math.min(view.w * 0.37, view.h * 0.255)
+        : Math.min(view.w * 0.40, view.h * 0.29);
+    } else if (view.h <= 560) {
+      // Phone landscape: panel on the left, globe shifted right.
+      view.cx = view.w * 0.60; view.cy = view.h * 0.52;
+      view.radius = view.h * 0.335;
     } else {
       // Panels on the left/right, globe centered.
       view.cx = view.w / 2; view.cy = view.h / 2;
@@ -581,11 +591,15 @@
     var portrait = document.body.dataset.orientation === 'portrait';
     var topLimit = portrait ? 118 : 56;
     var bottomLimit = portrait ? view.h * 0.60 : view.h - 46;
+    var smallScreen = Math.min(view.w, view.h) < 560;
     var minGap = separate ? 34 : 40;
+    if (smallScreen) minGap = 34;
     var overlay = settings.calloutPlacement === 'overlay';
 
     // Precompute label text/metrics so placement can declutter by box.
-    gtx.font = '600 12.5px ui-monospace, Consolas, monospace';
+    gtx.font = smallScreen
+      ? '600 11px ui-monospace, Consolas, monospace'
+      : '600 12.5px ui-monospace, Consolas, monospace';
     items.forEach(function (it) {
       var g = it.group;
       var local = new Date(nowMs + g.offsetMin * 60000);
@@ -603,7 +617,7 @@
       }
       it.w = Math.max(gtx.measureText(it.line1).width,
         gtx.measureText(it.line2).width) + 20;
-      it.h = separate ? 34 : 38;
+      it.h = smallScreen ? 31 : separate ? 34 : 38;
       if (overlay) { it.x = it.anchor.x; it.y = it.anchor.y; }
     });
 
@@ -670,6 +684,23 @@
         if (overflow > 0) sideItems.forEach(function (it) { it.y -= overflow; });
         sideItems.forEach(function (it) { it.y = Math.max(topLimit, it.y); });
       });
+      // Drop labels whose boxes still overlap (e.g. both sides at the
+      // top on a narrow screen); hot/front-facing labels win.
+      var accepted3 = [];
+      items.slice().sort(function (a, b) {
+        return (b.hot - a.hot) || (b.anchor.depth - a.anchor.depth);
+      }).forEach(function (it) {
+        it.bx = Math.max(8, Math.min(view.w - it.w - 8, it.x - it.w / 2));
+        it.by = it.y - it.h / 2;
+        var clash = accepted3.some(function (a) {
+          return it.bx < a.bx + a.w + 3 && a.bx < it.bx + it.w + 3 &&
+            it.by < a.by + a.h + 3 && a.by < it.by + it.h + 3;
+        });
+        if (clash && !it.hot) { it.skipped = true; return; }
+        accepted3.push(it);
+      });
+      drawSkippedDots(items);
+      items = accepted3;
     }
 
     items.forEach(function (it) {
@@ -707,10 +738,12 @@
       gtx.strokeStyle = rgba(rgb, it.hot ? 0.95 : 0.35);
       gtx.lineWidth = it.hot ? 1.5 : 1;
       gtx.stroke();
-      gtx.font = '600 12.5px ui-monospace, Consolas, monospace';
+      gtx.font = smallScreen
+        ? '600 11px ui-monospace, Consolas, monospace'
+        : '600 12.5px ui-monospace, Consolas, monospace';
       gtx.fillStyle = it.hot ? '#ffffff' : 'rgba(226,243,255,0.92)';
       gtx.fillText(it.line1, bx + 10, by + h / 2 - 2);
-      gtx.font = '11px sans-serif';
+      gtx.font = smallScreen ? '10px sans-serif' : '11px sans-serif';
       gtx.fillStyle = 'rgba(150,185,210,0.95)';
       gtx.fillText(it.line2, bx + 10, by + h / 2 + 12);
 
@@ -1434,6 +1467,13 @@
     manualUntilPerf = resumeDeadline();
   });
   $('zoom-reset').addEventListener('click', resetZoom);
+  $('fullscreen-toggle').addEventListener('click', function () {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen().catch(function () {});
+  });
+  document.addEventListener('fullscreenchange', function () {
+    $('fullscreen-toggle').textContent = document.fullscreenElement ? '🗗' : '⛶';
+  });
   $('tz-prev').addEventListener('click', function () { stepTimezone(-1); });
   $('tz-next').addEventListener('click', function () { stepTimezone(1); });
   els.nextToggle.addEventListener('click', function () {
@@ -1464,6 +1504,17 @@
   }
 
   // ---------- boot ----------
+  (function showVersion() {
+    var v = window.APP_VERSION || 'dev';
+    var el = $('version-line');
+    if (el) el.textContent = 'MIDNIGHT GLOBE ' + v;
+    var link = $('versions-link');
+    if (link) {
+      var dir = location.pathname.replace(/[^/]*$/, '');
+      var base = /\/(canary|latest|v[0-9][^/]*)\/$/.test(dir) ? dir + '../' : dir;
+      link.href = base + 'versions.html';
+    }
+  })();
   bindSettings();
   setManualZoom(settings.zoomScale || 1);
   applySettings();

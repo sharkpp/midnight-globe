@@ -337,6 +337,78 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
   .bottom-hint { display: none; }
 }
 
+/* ---- small screens (phones): keep the globe visible ---- */
+@media (orientation: portrait) and (max-width: 760px) {
+  #hud-top { padding: 8px 10px; }
+  .brand { gap: 8px; }
+  .brand-mark { width: 26px; height: 26px; }
+  .brand h1 { font-size: 13px; letter-spacing: 0.14em; }
+  .top-clock-label { font-size: 8px; }
+  .top-clock-value { font-size: 17px; }
+  .sync-status { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 48vw; }
+  #tz-panel { display: none !important; }
+  #next-panel {
+    left: 8px; right: 8px; bottom: 40px;
+    max-height: 37vh; padding: 11px 13px;
+  }
+  .next-offset { font-size: 13px; margin-top: 6px; }
+  .next-countdown { font-size: 36px; }
+  .next-date { font-size: 11.5px; margin: 2px 0 8px; }
+  .city-split { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; }
+  .city-card { padding: 6px 8px; }
+  .city-card .city-name { font-size: 12.5px; }
+  .city-card .city-time { font-size: 15px; }
+  .next-after { font-size: 11px; line-height: 1.55; margin-top: 8px; }
+  .next-after-line:nth-child(3) { display: none; }
+  #zoom-controls {
+    top: 62px; left: 8px; right: 8px; bottom: auto;
+    flex-direction: row; flex-wrap: wrap; justify-content: flex-start; gap: 5px;
+  }
+  #zoom-controls button { width: 40px; height: 40px; font-size: 17px; border-radius: 10px; }
+  #zoom-reset { width: 56px; font-size: 11.5px; }
+  .tz-nav button { width: 34px; }
+  #zoom-value { width: 44px; height: 40px; display: flex; align-items: center; justify-content: center; }
+  #settings-button { width: 48px; height: 48px; font-size: 21px; right: 10px; bottom: 46px; }
+  #hud-bottom { padding: 6px 10px; font-size: 11px; }
+  #tz-toast { top: 112px; font-size: 12.5px; }
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  #hud-top { padding: 8px 12px; }
+  .brand-mark { width: 26px; height: 26px; }
+  .brand h1 { font-size: 14px; }
+  .brand p { display: none; }
+  .top-clock-value { font-size: 18px; }
+  .sync-status { font-size: 10px; }
+  #tz-panel { display: none !important; }
+  #next-panel {
+    left: 10px; width: 234px; padding: 10px 12px;
+    max-height: 88vh; overflow-y: auto;
+  }
+  .next-offset { font-size: 12.5px; margin-top: 5px; }
+  .next-countdown { font-size: 30px; }
+  .next-date { font-size: 11px; margin: 2px 0 7px; }
+  .city-split { grid-template-columns: 1fr 1fr; gap: 6px; }
+  .city-card { padding: 5px 7px; }
+  .city-card .city-name { font-size: 12px; }
+  .city-card .city-time { font-size: 14px; }
+  .city-card .city-sub { display: none; }
+  .next-after { font-size: 10.5px; line-height: 1.5; margin-top: 7px; }
+  .next-after-line:nth-child(3) { display: none; }
+  #zoom-controls {
+    left: auto; right: 68px; bottom: 10px; top: auto;
+    flex-direction: row; gap: 5px;
+  }
+  #zoom-controls button { width: 38px; height: 38px; font-size: 16px; border-radius: 10px; }
+  #zoom-reset { width: 54px; font-size: 11px; }
+  .tz-nav button { width: 32px; }
+  #zoom-value { width: 42px; height: 38px; display: flex; align-items: center; justify-content: center; }
+  #settings-button { width: 48px; height: 48px; font-size: 21px; right: 10px; bottom: 10px; }
+  body[data-ui="full"] #settings-button { bottom: 10px; }
+  #hud-bottom { padding: 6px 12px; font-size: 11px; }
+  .bottom-hint { display: none; }
+  #tz-toast { bottom: 60px; font-size: 12.5px; }
+}
+
 </style>
 </head>
 <body data-ui="full" data-accent="cyan">
@@ -406,6 +478,7 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
   <button id="zoom-out" type="button" aria-label="縮小" title="縮小 (-)">−</button>
   <button id="zoom-reset" type="button" aria-label="縮尺をリセット" title="縮尺リセット (0)">リセット</button>
   <button id="next-toggle" type="button" aria-pressed="true" title="NEXT MIDNIGHT表示切替 (N)">0:00</button>
+  <button id="fullscreen-toggle" type="button" aria-label="全画面表示切替" title="全画面表示切替 (F)">⛶</button>
   <div class="tz-nav">
     <button id="tz-prev" type="button" aria-label="前のタイムゾーンへ" title="前のタイムゾーンへ (←)">◀</button>
     <button id="tz-next" type="button" aria-label="次のタイムゾーンへ" title="次のタイムゾーンへ (→)">▶</button>
@@ -555,11 +628,13 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
       <p class="note">表示時刻だけをずらすデモです。実際の時計には影響しません。</p>
     </fieldset>
 
+    <p class="note"><span id="version-line">MIDNIGHT GLOBE</span> · <a id="versions-link" href="versions.html">バージョン一覧</a></p>
     <p class="note">URLパラメータ: <code>?ui=button</code> / <code>?ui=hidden</code> で起動時のUIモードを指定できます（サイネージ用）。</p>
   </div>
 </aside>
 
 <script>
+window.APP_VERSION = 'dev';
 // Pure time logic shared by the browser app and the Node tests.
 // Loaded as a classic script in the browser (window.TimeCore) and via
 // require() in tests.
@@ -917,6 +992,7 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
       'Demo that only shifts the displayed time. Your real clock is unaffected.',
     '設定を初期化': 'Reset settings',
     'リセット': 'Reset',
+    'バージョン一覧': 'All versions',
     '設定は自動で保存されます（localStorage）': 'Settings are saved automatically (localStorage)',
     'URLパラメータ:': 'URL parameters:',
     'で起動時のUIモードを指定できます（サイネージ用）。':
@@ -930,6 +1006,8 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
     '拡大 (+)': 'Zoom in (+)', '縮小 (-)': 'Zoom out (-)',
     '縮尺リセット (0)': 'Reset scale (0)',
     'NEXT MIDNIGHT表示切替 (N)': 'Toggle NEXT MIDNIGHT (N)',
+    '全画面表示切替': 'Toggle fullscreen',
+    '全画面表示切替 (F)': 'Toggle fullscreen (F)',
     '前のタイムゾーンへ': 'Previous time zone',
     '次のタイムゾーンへ': 'Next time zone',
     '前のタイムゾーンへ (←)': 'Previous time zone (←)',
@@ -1166,8 +1244,15 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
     document.body.dataset.orientation = portrait ? 'portrait' : 'landscape';
     if (portrait) {
       // Globe up top; the next-midnight panel sits at the bottom.
-      view.cx = view.w / 2; view.cy = view.h * 0.40;
-      view.radius = Math.min(view.w * 0.40, view.h * 0.29);
+      var smallP = view.w <= 760;
+      view.cx = view.w / 2; view.cy = view.h * (smallP ? 0.37 : 0.40);
+      view.radius = smallP
+        ? Math.min(view.w * 0.37, view.h * 0.255)
+        : Math.min(view.w * 0.40, view.h * 0.29);
+    } else if (view.h <= 560) {
+      // Phone landscape: panel on the left, globe shifted right.
+      view.cx = view.w * 0.60; view.cy = view.h * 0.52;
+      view.radius = view.h * 0.335;
     } else {
       // Panels on the left/right, globe centered.
       view.cx = view.w / 2; view.cy = view.h / 2;
@@ -1401,11 +1486,15 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
     var portrait = document.body.dataset.orientation === 'portrait';
     var topLimit = portrait ? 118 : 56;
     var bottomLimit = portrait ? view.h * 0.60 : view.h - 46;
+    var smallScreen = Math.min(view.w, view.h) < 560;
     var minGap = separate ? 34 : 40;
+    if (smallScreen) minGap = 34;
     var overlay = settings.calloutPlacement === 'overlay';
 
     // Precompute label text/metrics so placement can declutter by box.
-    gtx.font = '600 12.5px ui-monospace, Consolas, monospace';
+    gtx.font = smallScreen
+      ? '600 11px ui-monospace, Consolas, monospace'
+      : '600 12.5px ui-monospace, Consolas, monospace';
     items.forEach(function (it) {
       var g = it.group;
       var local = new Date(nowMs + g.offsetMin * 60000);
@@ -1423,7 +1512,7 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
       }
       it.w = Math.max(gtx.measureText(it.line1).width,
         gtx.measureText(it.line2).width) + 20;
-      it.h = separate ? 34 : 38;
+      it.h = smallScreen ? 31 : separate ? 34 : 38;
       if (overlay) { it.x = it.anchor.x; it.y = it.anchor.y; }
     });
 
@@ -1490,6 +1579,23 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
         if (overflow > 0) sideItems.forEach(function (it) { it.y -= overflow; });
         sideItems.forEach(function (it) { it.y = Math.max(topLimit, it.y); });
       });
+      // Drop labels whose boxes still overlap (e.g. both sides at the
+      // top on a narrow screen); hot/front-facing labels win.
+      var accepted3 = [];
+      items.slice().sort(function (a, b) {
+        return (b.hot - a.hot) || (b.anchor.depth - a.anchor.depth);
+      }).forEach(function (it) {
+        it.bx = Math.max(8, Math.min(view.w - it.w - 8, it.x - it.w / 2));
+        it.by = it.y - it.h / 2;
+        var clash = accepted3.some(function (a) {
+          return it.bx < a.bx + a.w + 3 && a.bx < it.bx + it.w + 3 &&
+            it.by < a.by + a.h + 3 && a.by < it.by + it.h + 3;
+        });
+        if (clash && !it.hot) { it.skipped = true; return; }
+        accepted3.push(it);
+      });
+      drawSkippedDots(items);
+      items = accepted3;
     }
 
     items.forEach(function (it) {
@@ -1527,10 +1633,12 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
       gtx.strokeStyle = rgba(rgb, it.hot ? 0.95 : 0.35);
       gtx.lineWidth = it.hot ? 1.5 : 1;
       gtx.stroke();
-      gtx.font = '600 12.5px ui-monospace, Consolas, monospace';
+      gtx.font = smallScreen
+        ? '600 11px ui-monospace, Consolas, monospace'
+        : '600 12.5px ui-monospace, Consolas, monospace';
       gtx.fillStyle = it.hot ? '#ffffff' : 'rgba(226,243,255,0.92)';
       gtx.fillText(it.line1, bx + 10, by + h / 2 - 2);
-      gtx.font = '11px sans-serif';
+      gtx.font = smallScreen ? '10px sans-serif' : '11px sans-serif';
       gtx.fillStyle = 'rgba(150,185,210,0.95)';
       gtx.fillText(it.line2, bx + 10, by + h / 2 + 12);
 
@@ -2254,6 +2362,13 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
     manualUntilPerf = resumeDeadline();
   });
   $('zoom-reset').addEventListener('click', resetZoom);
+  $('fullscreen-toggle').addEventListener('click', function () {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen().catch(function () {});
+  });
+  document.addEventListener('fullscreenchange', function () {
+    $('fullscreen-toggle').textContent = document.fullscreenElement ? '🗗' : '⛶';
+  });
   $('tz-prev').addEventListener('click', function () { stepTimezone(-1); });
   $('tz-next').addEventListener('click', function () { stepTimezone(1); });
   els.nextToggle.addEventListener('click', function () {
@@ -2284,6 +2399,17 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
   }
 
   // ---------- boot ----------
+  (function showVersion() {
+    var v = window.APP_VERSION || 'dev';
+    var el = $('version-line');
+    if (el) el.textContent = 'MIDNIGHT GLOBE ' + v;
+    var link = $('versions-link');
+    if (link) {
+      var dir = location.pathname.replace(/[^/]*$/, '');
+      var base = /\/(canary|latest|v[0-9][^/]*)\/$/.test(dir) ? dir + '../' : dir;
+      link.href = base + 'versions.html';
+    }
+  })();
   bindSettings();
   setManualZoom(settings.zoomScale || 1);
   applySettings();
