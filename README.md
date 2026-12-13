@@ -4,7 +4,7 @@
 カウントダウンするダーク＆サイバーなウェブアプリです。
 
 **公開版: https://sharkpp.github.io/midnight-globe/**
-（`master` へのpushで GitHub Actions が自動デプロイします）
+（`main` へのpushで GitHub Actions が自動デプロイします）
 
 `index.html` をブラウザで開くだけでも動きます（単一ファイル、ビルド不要、
 外部依存は時刻補正APIのみ）。
