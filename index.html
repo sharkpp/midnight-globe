@@ -126,6 +126,10 @@ body[data-ui="button"] .hud *, body[data-ui="hidden"] .hud * { pointer-events: n
 .city-card .city-time { font-family: var(--mono); font-size: 17px; color: var(--accent); font-variant-numeric: tabular-nums; }
 .city-card .city-sub { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .next-after { margin-top: 12px; font-size: 12px; color: var(--muted); line-height: 1.7; }
+.next-after-line {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#next-panel[hidden] { display: none; }
 .next-after b { color: var(--text); font-weight: 600; }
 
 #tz-panel { right: 24px; top: 50%; transform: translateY(-50%); width: 330px; max-height: 76vh; display: flex; flex-direction: column; }
@@ -263,6 +267,8 @@ input[type="range"] { accent-color: var(--accent); }
   backdrop-filter: blur(8px); box-shadow: 0 0 14px rgba(0,0,0,.45);
 }
 #zoom-controls button:hover { border-color: var(--accent); box-shadow: 0 0 16px var(--accent-dim); }
+#next-toggle { font-family: var(--mono); font-size: 12px !important; }
+#next-toggle.off { opacity: 0.4; text-decoration: line-through; }
 #zoom-value {
   font-family: var(--mono); font-size: 11px; color: var(--muted);
   background: var(--panel); border: 1px solid var(--panel-border);
@@ -380,6 +386,7 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
   <div id="zoom-value">100%</div>
   <button id="zoom-out" type="button" aria-label="縮小" title="縮小 (-)">−</button>
   <button id="zoom-reset" type="button" aria-label="縮尺をリセット" title="縮尺リセット (0)">⌂</button>
+  <button id="next-toggle" type="button" aria-pressed="true" title="NEXT MIDNIGHT表示切替 (N)">0:00</button>
 </div>
 
 <button id="settings-button" type="button" aria-label="設定を開く" title="設定 (S)">⚙</button>
@@ -392,6 +399,12 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
   <div class="settings-body">
     <fieldset>
       <legend>表示</legend>
+      <label>言語 / Language
+        <select id="set-language">
+          <option value="ja">日本語</option>
+          <option value="en">English</option>
+        </select>
+      </label>
       <label>UIモード
         <select id="set-ui-mode">
           <option value="full">フル表示</option>
@@ -430,6 +443,16 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
       <label>地球の縮尺
         <input type="range" id="set-zoom" min="50" max="260" step="5" value="100">
       </label>
+      <label>自動回転に戻るまで
+        <select id="set-resume-delay">
+          <option value="3">3秒</option>
+          <option value="8">8秒</option>
+          <option value="15">15秒</option>
+          <option value="30">30秒</option>
+          <option value="60">1分</option>
+          <option value="0">戻らない</option>
+        </select>
+      </label>
       <label class="check"><input type="checkbox" id="set-graticule"> 緯度経度線を表示</label>
       <label class="check"><input type="checkbox" id="set-terminator"> 昼夜の境目（太陽方向）を表示</label>
       <label class="check"><input type="checkbox" id="set-callouts"> 引出線ラベルで時刻を表示</label>
@@ -437,6 +460,12 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
         <select id="set-callout-grouping">
           <option value="group">同じ時刻でまとめる</option>
           <option value="city">まとめない（地域ごと）</option>
+        </select>
+      </label>
+      <label>引出線ラベルの配置
+        <select id="set-callout-placement">
+          <option value="around">地球の周囲</option>
+          <option value="overlay">地球に重ねる</option>
         </select>
       </label>
       <label>引出線ラベルの密度
@@ -773,10 +802,12 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
   // ---------- settings ----------
   var DEFAULTS = {
     uiMode: 'full', accent: 'cyan', showList: true, listSort: 'soon',
+    language: 'ja', showNext: true, resumeDelaySec: 8,
     seconds: true, hour12: false, cityEn: false,
     rotationSpeed: 1.6, tilt: 16, graticule: true, terminator: true,
     autoFocus: true, focusLeadSec: 120,
     callouts: true, calloutDensity: 'all', calloutGrouping: 'group',
+    calloutPlacement: 'around',
     countdownSec: 10, effects: 'normal', sound: false,
     syncIntervalSec: 60
   };
@@ -787,9 +818,122 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
   } catch (e) { /* private mode etc. */ }
   var params = new URLSearchParams(location.search);
   if (['full', 'button', 'hidden'].indexOf(params.get('ui')) >= 0) settings.uiMode = params.get('ui');
+  if (['ja', 'en'].indexOf(params.get('lang')) >= 0) settings.language = params.get('lang');
 
   function saveSettings() {
     try { localStorage.setItem('midnight-globe-settings-v1', JSON.stringify(settings)); } catch (e) {}
+  }
+
+  // ---------- i18n (ja / en) ----------
+  // Static template text is translated by exact-match lookup of the
+  // Japanese source string; dynamic strings use t(ja, en) at the call site.
+  function t(ja, en) { return settings.language === 'en' ? en : ja; }
+  var EN_TEXT = {
+    '世界の0時カウントダウン': 'Countdown to midnight around the world',
+    '時刻同期中…': 'Syncing time…',
+    'デモ表示中（実際の時刻ではありません）': 'Demo mode (not the real time)',
+    '解除': 'Exit',
+    '表示': 'Display',
+    '言語 / Language': 'Language / 言語',
+    'UIモード': 'UI mode',
+    'フル表示': 'Full',
+    'ボタンのみ': 'Button only',
+    '非表示（右下隅に寄せるとボタン表示）': 'Hidden (button appears at bottom-right corner)',
+    'アクセントカラー': 'Accent color',
+    'シアン': 'Cyan', 'マゼンタ': 'Magenta', 'グリーン': 'Green', 'アンバー': 'Amber',
+    'タイムゾーン一覧を表示': 'Show time zone list',
+    '一覧の並び順': 'List order',
+    '0時が近い順': 'Soonest midnight first',
+    'UTCオフセット順': 'By UTC offset',
+    '秒を表示': 'Show seconds',
+    '12時間表示': '12-hour clock',
+    '都市名を英語で表示': 'City names in English',
+    '地球': 'Globe',
+    '回転速度': 'Rotation speed',
+    '傾き': 'Tilt',
+    '地球の縮尺': 'Globe scale',
+    '自動回転に戻るまで': 'Resume auto-rotation after',
+    '3秒': '3 sec', '8秒': '8 sec', '15秒': '15 sec', '30秒': '30 sec',
+    '1分': '1 min', '戻らない': 'Never',
+    '緯度経度線を表示': 'Show graticule',
+    '昼夜の境目（太陽方向）を表示': 'Show day/night terminator',
+    '引出線ラベルで時刻を表示': 'Show leader-line time labels',
+    '引出線のまとめ方': 'Leader-line grouping',
+    '同じ時刻でまとめる': 'Group by same time',
+    'まとめない（地域ごと）': 'Ungrouped (per region)',
+    '引出線ラベルの配置': 'Leader-line placement',
+    '地球の周囲': 'Around the globe',
+    '地球に重ねる': 'Overlaid on the globe',
+    '引出線ラベルの密度': 'Leader-line density',
+    'すべての時間帯': 'All time zones',
+    '1時間刻みのみ': 'Hourly only',
+    '3時間刻みのみ': 'Every 3 hours only',
+    '0時が近づいたら地球を向ける': 'Turn globe toward approaching midnight',
+    'フォーカス開始（0時の何秒前）': 'Focus starts (seconds before midnight)',
+    '30秒前': '30 sec before', '1分前': '1 min before', '2分前': '2 min before',
+    '5分前': '5 min before', '10分前': '10 min before',
+    'カウントダウン・演出': 'Countdown & effects',
+    '大カウントダウン開始（秒前）': 'Big countdown starts (seconds before)',
+    '5秒': '5 sec', '10秒': '10 sec',
+    '演出の強さ': 'Effect intensity',
+    '控えめ': 'Subtle', '通常': 'Normal', '最大': 'Maximum',
+    'カウントダウン音・チャイム': 'Countdown beeps & chime',
+    '時刻補正': 'Time correction',
+    '外部APIとの再同期': 'Re-sync with external API',
+    '最初だけ': 'Once at startup',
+    '30秒ごと': 'Every 30 sec', '1分ごと': 'Every minute', '5分ごと': 'Every 5 min',
+    '未同期': 'Not synced yet',
+    '今すぐ再同期': 'Re-sync now',
+    '演出テスト（デモ）': 'Effect test (demo)',
+    '次の0時の12秒前へジャンプ': 'Jump to 12 sec before next midnight',
+    '新年の12秒前へジャンプ': 'Jump to 12 sec before New Year',
+    '表示時刻だけをずらすデモです。実際の時計には影響しません。':
+      'Demo that only shifts the displayed time. Your real clock is unaffected.',
+    '設定を初期化': 'Reset settings',
+    'URLパラメータ:': 'URL parameters:',
+    'で起動時のUIモードを指定できます（サイネージ用）。':
+      'sets the startup UI mode (for signage). ?lang=en starts in English.'
+  };
+  var EN_ATTR = {
+    '回転する地球': 'Rotating globe',
+    '地球の拡大縮小': 'Globe zoom',
+    '拡大': 'Zoom in', '縮小': 'Zoom out',
+    '縮尺をリセット': 'Reset scale',
+    '拡大 (+)': 'Zoom in (+)', '縮小 (-)': 'Zoom out (-)',
+    '縮尺リセット (0)': 'Reset scale (0)',
+    'NEXT MIDNIGHT表示切替 (N)': 'Toggle NEXT MIDNIGHT (N)',
+    '設定を開く': 'Open settings', '設定 (S)': 'Settings (S)',
+    '設定': 'Settings', '設定を閉じる': 'Close settings'
+  };
+  var i18nOriginals = null;
+  function applyLanguage() {
+    document.documentElement.lang = settings.language;
+    if (!i18nOriginals) {
+      i18nOriginals = { text: [], attr: [] };
+      var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      var node;
+      while ((node = walker.nextNode())) {
+        var parent = node.parentElement;
+        if (!parent || parent.closest('script, style')) continue;
+        if (node.nodeValue.trim()) i18nOriginals.text.push([node, node.nodeValue]);
+      }
+      document.querySelectorAll('[title], [aria-label]').forEach(function (el) {
+        ['title', 'aria-label'].forEach(function (name) {
+          if (el.hasAttribute(name)) i18nOriginals.attr.push([el, name, el.getAttribute(name)]);
+        });
+      });
+    }
+    var en = settings.language === 'en';
+    i18nOriginals.text.forEach(function (entry) {
+      var original = entry[1];
+      var key = original.trim();
+      entry[0].nodeValue = en && EN_TEXT[key]
+        ? original.replace(key, EN_TEXT[key]) : original;
+    });
+    i18nOriginals.attr.forEach(function (entry) {
+      entry[0].setAttribute(entry[1],
+        en && EN_ATTR[entry[2]] ? EN_ATTR[entry[2]] : entry[2]);
+    });
   }
 
   // ---------- corrected clock ----------
@@ -906,10 +1050,16 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
     celebration: $('celebration'), celebrationTitle: $('celebration-title'),
     celebrationSub: $('celebration-sub'), celebrationCities: $('celebration-cities'),
     demoBanner: $('demo-banner'), settings: $('settings'), settingsButton: $('settings-button'),
-    zoomValue: $('zoom-value'), hint: $('control-hint')
+    zoomValue: $('zoom-value'), hint: $('control-hint'),
+    nextPanel: $('next-panel'), nextToggle: $('next-toggle')
   };
 
-  function cityName(city) { return settings.cityEn ? city.en : city.name; }
+  function cityName(city) {
+    return (settings.language === 'en' || settings.cityEn) ? city.en : city.name;
+  }
+  function cityJoin(names) {
+    return names.join(settings.language === 'en' ? ', ' : '・');
+  }
   function esc(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -919,17 +1069,23 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
   function renderSyncStatus() {
     if (clock.synced) {
       var sign = clock.correctionMs >= 0 ? '+' : '';
-      els.syncStatus.textContent = '✓ ' + clock.source + ' 同期済み（補正 ' + sign +
-        Math.round(clock.correctionMs) + 'ms）';
+      els.syncStatus.textContent = '✓ ' + clock.source +
+        t(' 同期済み（補正 ', ' synced (correction ') + sign +
+        Math.round(clock.correctionMs) + 'ms' + t('）', ')');
       els.syncStatus.className = 'sync-status ok';
       els.syncDetail.textContent =
-        'ソース: ' + clock.source + ' / RTT ' + clock.rttMs + 'ms（誤差目安 ±' +
-        Math.round(clock.rttMs / 2) + 'ms）\n補正量: ' + sign + Math.round(clock.correctionMs) +
-        'ms / 最終同期 ' + clock.lastSyncAt.toLocaleTimeString('ja-JP');
+        t('ソース: ', 'Source: ') + clock.source + ' / RTT ' + clock.rttMs +
+        t('ms（誤差目安 ±', 'ms (error ~±') +
+        Math.round(clock.rttMs / 2) + 'ms' + t('）\n補正量: ', ')\nCorrection: ') +
+        sign + Math.round(clock.correctionMs) +
+        t('ms / 最終同期 ', 'ms / last sync ') +
+        clock.lastSyncAt.toLocaleTimeString(t('ja-JP', 'en-US'));
     } else {
-      els.syncStatus.textContent = '⚠ 外部API未接続 — PC時刻を使用中';
+      els.syncStatus.textContent = t('⚠ 外部API未接続 — PC時刻を使用中',
+        '⚠ Time API unreachable — using PC clock');
       els.syncStatus.className = 'sync-status warn';
-      els.syncDetail.textContent = '外部APIに接続できていないため、PCの時刻をそのまま使っています。';
+      els.syncDetail.textContent = t('外部APIに接続できていないため、PCの時刻をそのまま使っています。',
+        'The external time API is unreachable, so the PC clock is used as-is.');
     }
   }
 
@@ -1214,33 +1370,78 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
     var topLimit = portrait ? 118 : 56;
     var bottomLimit = portrait ? view.h * 0.60 : view.h - 46;
     var minGap = separate ? 34 : 40;
+    var overlay = settings.calloutPlacement === 'overlay';
 
-    if (separate) {
-      // Too many labels to show all: keep the important / front-facing
-      // ones, skip labels that would overlap on the same side. Zooming
-      // in or rotating brings the skipped ones into view. Skipped cities
-      // still get a small anchor dot.
-      var accepted = [];
-      items.sort(function (a, b) {
-        return (b.hot - a.hot) || (b.anchor.depth - a.anchor.depth);
-      }).forEach(function (it) {
-        it.y = Math.max(topLimit, Math.min(bottomLimit, it.y));
-        var side = it.x < view.cx ? -1 : 1;
-        var clash = accepted.some(function (a) {
-          return (a.x < view.cx ? -1 : 1) === side &&
-            Math.abs(a.y - it.y) < minGap;
-        });
-        if (clash && !it.hot) { it.skipped = true; return; }
-        accepted.push(it);
-      });
-      items.forEach(function (it) {
+    // Precompute label text/metrics so placement can declutter by box.
+    gtx.font = '600 12.5px ui-monospace, Consolas, monospace';
+    items.forEach(function (it) {
+      var g = it.group;
+      var local = new Date(nowMs + g.offsetMin * 60000);
+      var time = TC.formatClock({
+        hour: local.getUTCHours(), minute: local.getUTCMinutes(),
+        second: local.getUTCSeconds()
+      }, { seconds: settings.seconds, hour12: settings.hour12 });
+      if (it.city) {
+        it.line1 = cityName(it.city) + '  ' + time;
+        it.line2 = g.label + ' / ' + it.city.tz;
+      } else {
+        it.line1 = g.label + '  ' + time;
+        it.line2 = cityJoin(g.cities.slice(0, 3).map(cityName)) +
+          (g.cities.length > 3 ? ' +' + (g.cities.length - 3) : '');
+      }
+      it.w = Math.max(gtx.measureText(it.line1).width,
+        gtx.measureText(it.line2).width) + 20;
+      it.h = separate ? 34 : 38;
+      if (overlay) { it.x = it.anchor.x; it.y = it.anchor.y; }
+    });
+
+    function drawSkippedDots(list) {
+      list.forEach(function (it) {
         if (!it.skipped) return;
         gtx.beginPath();
         gtx.arc(it.anchor.x, it.anchor.y, 2, 0, Math.PI * 2);
         gtx.fillStyle = rgba(rgb, 0.55);
         gtx.fill();
       });
+    }
+
+    if (overlay) {
+      // Labels sit on the globe at their anchor. Keep the important /
+      // front-facing ones; skip boxes that would overlap an accepted one.
+      var accepted = [];
+      items.sort(function (a, b) {
+        return (b.hot - a.hot) || (b.anchor.depth - a.anchor.depth);
+      }).forEach(function (it) {
+        it.bx = Math.max(8, Math.min(view.w - it.w - 8, it.x - it.w / 2));
+        it.by = Math.max(8, Math.min(view.h - it.h - 8, it.y - it.h / 2));
+        var clash = accepted.some(function (a) {
+          return it.bx < a.bx + a.w + 4 && a.bx < it.bx + it.w + 4 &&
+            it.by < a.by + a.h + 4 && a.by < it.by + it.h + 4;
+        });
+        if (clash && !it.hot) { it.skipped = true; return; }
+        accepted.push(it);
+      });
+      drawSkippedDots(items);
       items = accepted;
+    } else if (separate) {
+      // Too many labels to show all: keep the important / front-facing
+      // ones, skip labels that would overlap on the same side. Zooming
+      // in or rotating brings the skipped ones into view.
+      var accepted2 = [];
+      items.sort(function (a, b) {
+        return (b.hot - a.hot) || (b.anchor.depth - a.anchor.depth);
+      }).forEach(function (it) {
+        it.y = Math.max(topLimit, Math.min(bottomLimit, it.y));
+        var side = it.x < view.cx ? -1 : 1;
+        var clash = accepted2.some(function (a) {
+          return (a.x < view.cx ? -1 : 1) === side &&
+            Math.abs(a.y - it.y) < minGap;
+        });
+        if (clash && !it.hot) { it.skipped = true; return; }
+        accepted2.push(it);
+      });
+      drawSkippedDots(items);
+      items = accepted2;
     } else {
       // Resolve vertical overlaps separately on each side.
       [-1, 1].forEach(function (side) {
@@ -1259,63 +1460,53 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
       });
     }
 
-    gtx.font = '600 12.5px ui-monospace, Consolas, monospace';
     items.forEach(function (it) {
       var g = it.group;
-      var local = new Date(nowMs + g.offsetMin * 60000);
-      var time = TC.formatClock({
-        hour: local.getUTCHours(), minute: local.getUTCMinutes(),
-        second: local.getUTCSeconds()
-      }, { seconds: settings.seconds, hour12: settings.hour12 });
-      var line1, line2;
-      if (it.city) {
-        line1 = cityName(it.city) + '  ' + time;
-        line2 = g.label + ' / ' + it.city.tz;
-      } else {
-        line1 = g.label + '  ' + time;
-        line2 = g.cities.slice(0, 3).map(cityName).join('・') +
-          (g.cities.length > 3 ? ' +' + (g.cities.length - 3) : '');
-      }
-      var w = Math.max(gtx.measureText(line1).width, gtx.measureText(line2).width) + 20;
-      var h = separate ? 34 : 38;
-      var bx = Math.max(8, Math.min(view.w - w - 8, it.x - w / 2));
-      var by = it.y - h / 2;
+      var w = it.w, h = it.h;
+      var bx = overlay ? it.bx
+        : Math.max(8, Math.min(view.w - w - 8, it.x - w / 2));
+      var by = overlay ? it.by : it.y - h / 2;
       lastCalloutBoxes.push({
         x: bx, y: by, w: w, h: h, offsetMin: g.offsetMin,
         lon: it.city ? it.city.lon : null,
         lat: it.city ? it.city.lat : null
       });
-      var edgeX = it.x < view.cx ? bx + w : bx;
-      var elbowX = view.cx + Math.cos(it.angle) * r * 1.07;
-      var elbowY = view.cy + Math.sin(it.angle) * r * 1.07;
 
-      gtx.beginPath();
-      gtx.moveTo(it.anchor.x, it.anchor.y);
-      gtx.lineTo(elbowX, elbowY);
-      gtx.lineTo(edgeX, it.y);
-      gtx.strokeStyle = rgba(rgb, it.hot ? 0.95 : 0.38);
-      gtx.lineWidth = it.hot ? 1.7 : 1;
-      if (it.hot) { gtx.shadowColor = rgba(rgb, 0.9); gtx.shadowBlur = 8; }
-      gtx.stroke();
-      gtx.shadowBlur = 0;
-      gtx.beginPath();
-      gtx.arc(it.anchor.x, it.anchor.y, it.hot ? 3.6 : 2.4, 0, Math.PI * 2);
-      gtx.fillStyle = it.hot ? '#ffffff' : rgba(rgb, 0.8);
-      gtx.fill();
+      if (!overlay) {
+        var edgeX = it.x < view.cx ? bx + w : bx;
+        var elbowX = view.cx + Math.cos(it.angle) * r * 1.07;
+        var elbowY = view.cy + Math.sin(it.angle) * r * 1.07;
+        gtx.beginPath();
+        gtx.moveTo(it.anchor.x, it.anchor.y);
+        gtx.lineTo(elbowX, elbowY);
+        gtx.lineTo(edgeX, it.y);
+        gtx.strokeStyle = rgba(rgb, it.hot ? 0.95 : 0.38);
+        gtx.lineWidth = it.hot ? 1.7 : 1;
+        if (it.hot) { gtx.shadowColor = rgba(rgb, 0.9); gtx.shadowBlur = 8; }
+        gtx.stroke();
+        gtx.shadowBlur = 0;
+      }
 
       gtx.beginPath();
       if (gtx.roundRect) gtx.roundRect(bx, by, w, h, 8); else gtx.rect(bx, by, w, h);
-      gtx.fillStyle = it.hot ? 'rgba(4,26,48,0.92)' : 'rgba(2,12,27,0.78)';
+      gtx.fillStyle = it.hot ? 'rgba(4,26,48,0.92)'
+        : overlay ? 'rgba(2,12,27,0.62)' : 'rgba(2,12,27,0.78)';
       gtx.fill();
       gtx.strokeStyle = rgba(rgb, it.hot ? 0.95 : 0.35);
       gtx.lineWidth = it.hot ? 1.5 : 1;
       gtx.stroke();
+      gtx.font = '600 12.5px ui-monospace, Consolas, monospace';
       gtx.fillStyle = it.hot ? '#ffffff' : 'rgba(226,243,255,0.92)';
-      gtx.fillText(line1, bx + 10, by + h / 2 - 2);
+      gtx.fillText(it.line1, bx + 10, by + h / 2 - 2);
       gtx.font = '11px sans-serif';
       gtx.fillStyle = 'rgba(150,185,210,0.95)';
-      gtx.fillText(line2, bx + 10, by + h / 2 + 12);
-      gtx.font = '600 12.5px ui-monospace, Consolas, monospace';
+      gtx.fillText(it.line2, bx + 10, by + h / 2 + 12);
+
+      // Anchor dot on top (in overlay mode it marks the exact spot).
+      gtx.beginPath();
+      gtx.arc(it.anchor.x, it.anchor.y, it.hot ? 3.6 : 2.4, 0, Math.PI * 2);
+      gtx.fillStyle = it.hot ? '#ffffff' : rgba(rgb, 0.85);
+      gtx.fill();
     });
   }
 
@@ -1445,15 +1636,17 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
       String(utc.getUTCMinutes()).padStart(2, '0') + ':' +
       String(utc.getUTCSeconds()).padStart(2, '0');
 
-    els.nextOffset.textContent = next.label + ' の0時まで';
+    els.nextOffset.textContent = t(next.label + ' の0時まで',
+      'Until midnight in ' + next.label);
     els.nextCountdown.textContent = TC.formatDuration(next.msUntil);
     els.nextCountdown.className = 'next-countdown' + (next.msUntil < 60000 ? ' urgent' : '');
 
     var local = new Date();
-    els.localClock.textContent = 'PC時刻 ' + local.toLocaleTimeString('ja-JP', { hour12: false }) +
-      (demoShiftMs ? ' / デモ表示中' : '');
+    els.localClock.textContent = t('PC時刻 ', 'PC time ') +
+      local.toLocaleTimeString(t('ja-JP', 'en-US'), { hour12: false }) +
+      (demoShiftMs ? t(' / デモ表示中', ' / DEMO') : '');
     els.focusStatus.textContent = focusGroup
-      ? '◉ FOCUS ' + focusGroup.label + ' — ' + focusGroup.cities.map(cityName).join('・')
+      ? '◉ FOCUS ' + focusGroup.label + ' — ' + cityJoin(focusGroup.cities.map(cityName))
       : '';
 
     // timezone list refreshes once per second
@@ -1461,15 +1654,21 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
     if (sec !== lastListSecond) {
       lastListSecond = sec;
       var first = next.cities[0].parts;
-      els.nextDate.innerHTML = esc(cityName(next.cities[0])) + ' 現地 ' +
+      els.nextDate.innerHTML = esc(cityName(next.cities[0])) +
+        t(' 現地 ', ' local ') +
         first.year + '/' + first.month + '/' + first.day +
-        (next.isNewYearNext ? '<span class="new-year-badge">🎍 新年</span>' : '');
+        (next.isNewYearNext
+          ? '<span class="new-year-badge">🎍 ' + t('新年', 'New Year') + '</span>' : '');
       els.nextCities.innerHTML = cityCardsHtml(next, nowMs);
       els.nextAfter.innerHTML = groups.slice(1, 4).map(function (g) {
-        return '次は <b>' + esc(g.label) + '</b>（' +
-          g.cities.slice(0, 3).map(cityName).map(esc).join('・') +
-          (g.cities.length > 3 ? ' 他' : '') + '）あと <b>' + TC.formatDuration(g.msUntil) + '</b>';
-      }).join('<br>');
+        var names = cityJoin(g.cities.slice(0, 3).map(cityName).map(esc)) +
+          (g.cities.length > 3 ? t(' 他', ' +' + (g.cities.length - 3)) : '');
+        return '<div class="next-after-line">' +
+          t('次は <b>' + esc(g.label) + '</b>（' + names + '）あと <b>' +
+              TC.formatDuration(g.msUntil) + '</b>',
+            'Then <b>' + esc(g.label) + '</b> (' + names + ') in <b>' +
+              TC.formatDuration(g.msUntil) + '</b>') + '</div>';
+      }).join('');
       var scrollTop = els.tzList.scrollTop;
       els.tzPanel.hidden = !settings.showList;
       els.tzCount.textContent = groups.length + ' zones';
@@ -1477,15 +1676,16 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
         ? groups.slice().sort(function (a, b) { return b.offsetMin - a.offsetMin; })
         : groups;
       els.tzList.innerHTML = ordered.map(function (g) {
-        var names = g.cities.slice(0, 3).map(cityName).map(esc).join('・');
+        var names = cityJoin(g.cities.slice(0, 3).map(cityName).map(esc));
         var more = g.cities.length > 3 ? ' <span class="more">+' + (g.cities.length - 3) + '</span>' : '';
         var cls = 'tz-row' + (g === next ? ' next' : '') + (g === focusGroup ? ' focused' : '');
-        return '<div class="' + cls + '" role="listitem" data-offset="' + g.offsetMin + '" title="クリックで地球を向ける">' +
+        return '<div class="' + cls + '" role="listitem" data-offset="' + g.offsetMin + '" ' + 'title="' + t('クリックで地球を向ける', 'Click to turn the globe here') + '"' + '>' +
           '<div class="tz-offset">' + g.label.replace('UTC', '') + '</div>' +
           '<div class="tz-cities">' + names + more + (g.isNewYearNext ? ' 🎍' : '') + '</div>' +
           '<div class="tz-times"><div class="tz-now">' +
             TC.formatClock(g.cities[0].parts, { seconds: settings.seconds, hour12: settings.hour12 }) +
-          '</div><div class="tz-until">0時まで ' + TC.formatDuration(g.msUntil) + '</div></div></div>';
+          '</div><div class="tz-until">' + t('0時まで ', 'in ') +
+            TC.formatDuration(g.msUntil) + '</div></div></div>';
       }).join('');
       els.tzList.scrollTop = scrollTop;
     }
@@ -1541,8 +1741,10 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
     els.celebrationTitle.textContent = celebrationNewYear ? 'HAPPY NEW YEAR' : '00:00';
     var year = group.cities[0].parts.year;
     els.celebrationSub.textContent = celebrationNewYear
-      ? year + '年 — ' + group.label + ' の地域が新年を迎えました'
-      : group.label + ' の地域が0時を迎えました';
+      ? t(year + '年 — ' + group.label + ' の地域が新年を迎えました',
+          year + ' — ' + group.label + ' has entered the New Year')
+      : t(group.label + ' の地域が0時を迎えました',
+          group.label + ' has reached midnight');
     els.celebrationCities.innerHTML = cityCardsHtml(group, nowMs);
     if (celebrationNewYear) {
       els.flash.style.transition = 'none';
@@ -1645,8 +1847,9 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
         void els.countdownNumber.offsetWidth;
         els.countdownNumber.classList.add('tick');
         beep(shown <= 3 ? 880 : 587.33, 180, 0.10);
-        els.countdownLabel.textContent = next.label + ' の0時まで' +
-          (next.isNewYearNext ? ' — 新年まで' : '');
+        els.countdownLabel.textContent = next.isNewYearNext
+          ? t(next.label + ' の新年まで', 'New Year in ' + next.label)
+          : t(next.label + ' の0時まで', 'Midnight in ' + next.label);
         els.countdownCities.innerHTML = cityCardsHtml(next, nowMs);
       }
     } else {
@@ -1679,7 +1882,19 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
     document.body.dataset.ui = settings.uiMode;
     document.body.dataset.accent = settings.accent;
     els.tzPanel.hidden = !settings.showList;
+    els.nextPanel.hidden = !settings.showNext;
+    if (els.nextToggle) {
+      els.nextToggle.setAttribute('aria-pressed', String(settings.showNext));
+      els.nextToggle.classList.toggle('off', !settings.showNext);
+    }
+    applyLanguage();
+    var vr = $('val-rotation'), vt = $('val-tilt');
+    if (vr) vr.textContent = Number(settings.rotationSpeed).toFixed(1) + t('°/秒', '°/s');
+    if (vt) vt.textContent = settings.tilt + '°';
+    renderSyncStatus();
+    if (typeof applyDeviceMode === 'function') applyDeviceMode();
     lastListSecond = -1;
+    lastCountdownShown = null;
   }
   var settingsBound = false;
   function bindSettings() {
@@ -1688,7 +1903,10 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
       ['set-focus-lead', 'focusLeadSec', Number], ['set-countdown-sec', 'countdownSec', Number],
       ['set-effects', 'effects'], ['set-sync-interval', 'syncIntervalSec', Number],
       ['set-callout-density', 'calloutDensity'],
-      ['set-callout-grouping', 'calloutGrouping']
+      ['set-callout-grouping', 'calloutGrouping'],
+      ['set-callout-placement', 'calloutPlacement'],
+      ['set-language', 'language'],
+      ['set-resume-delay', 'resumeDelaySec', Number]
     ];
     map.forEach(function (entry) {
       var el = $(entry[0]);
@@ -1716,7 +1934,7 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
       });
     });
     var ranges = [
-      ['set-rotation', 'rotationSpeed', 'val-rotation', function (v) { return v.toFixed(1) + '°/秒'; }],
+      ['set-rotation', 'rotationSpeed', 'val-rotation', function (v) { return v.toFixed(1) + t('°/秒', '°/s'); }],
       ['set-tilt', 'tilt', 'val-tilt', function (v) { return v + '°'; }]
     ];
     ranges.forEach(function (entry) {
@@ -1799,6 +2017,10 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
     if (ev.target.matches('input, select, textarea')) return;
     var key = ev.key.toLowerCase();
     if (key === 's') toggleSettings();
+    else if (key === 'n') {
+      settings.showNext = !settings.showNext;
+      saveSettings(); applySettings();
+    }
     else if (key === 'escape') toggleSettings(false);
     else if (key === 'h') {
       settings.uiMode = settings.uiMode === 'full' ? 'button'
@@ -1818,6 +2040,11 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
   });
 
   // ---------- manual globe rotation / zoom ----------
+  function resumeDeadline(fromPerf) {
+    if (!settings.resumeDelaySec) return Infinity; // never auto-resume
+    return (fromPerf != null ? fromPerf : performance.now()) +
+      settings.resumeDelaySec * 1000;
+  }
   function setManualZoom(z) {
     manualZoom = Math.max(0.5, Math.min(2.6, z));
     if (els.zoomValue) els.zoomValue.textContent = Math.round(manualZoom * 100) + '%';
@@ -1878,7 +2105,7 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
       var pts = Array.from(activePointers.values());
       var dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       if (pinchStartDist > 0) setManualZoom(pinchStartZoom * dist / pinchStartDist);
-      manualUntilPerf = performance.now() + 8000;
+      manualUntilPerf = resumeDeadline();
       return;
     }
     if (!dragging) return;
@@ -1893,7 +2120,7 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
     spinVelLon = -dx * k / dtSec;
     spinVelLat = dy * k / dtSec;
     dragLastX = ev.clientX; dragLastY = ev.clientY; dragLastT = now;
-    manualUntilPerf = now + 8000;
+    manualUntilPerf = resumeDeadline(now);
   });
   function endPointer(ev) {
     var wasPinching = activePointers.size >= 2;
@@ -1912,7 +2139,7 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
     els.globe.style.cursor = 'grab';
     spinVelLon = Math.max(-90, Math.min(90, spinVelLon));
     spinVelLat = Math.max(-45, Math.min(45, spinVelLat));
-    manualUntilPerf = performance.now() + 8000;
+    manualUntilPerf = resumeDeadline();
     // Double-tap (touch): focus a callout, or reset zoom elsewhere.
     if (ev.type === 'pointerup' && ev.pointerType === 'touch' &&
         wasDragging && !wasPinching && !downMoved &&
@@ -1932,7 +2159,7 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
   els.globe.addEventListener('wheel', function (ev) {
     ev.preventDefault();
     setManualZoom(manualZoom * (ev.deltaY < 0 ? 1.09 : 0.92));
-    manualUntilPerf = performance.now() + 8000;
+    manualUntilPerf = resumeDeadline();
   }, { passive: false });
   els.globe.addEventListener('dblclick', function (ev) {
     // Double-click a callout label to focus it; elsewhere resets zoom.
@@ -1941,16 +2168,20 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
 
   $('zoom-in').addEventListener('click', function () {
     setManualZoom(manualZoom * 1.25);
-    manualUntilPerf = performance.now() + 8000;
+    manualUntilPerf = resumeDeadline();
   });
   $('zoom-out').addEventListener('click', function () {
     setManualZoom(manualZoom * 0.8);
-    manualUntilPerf = performance.now() + 8000;
+    manualUntilPerf = resumeDeadline();
   });
   $('zoom-reset').addEventListener('click', resetZoom);
+  els.nextToggle.addEventListener('click', function () {
+    settings.showNext = !settings.showNext;
+    saveSettings(); applySettings();
+  });
   $('set-zoom').addEventListener('input', function (ev) {
     setManualZoom(Number(ev.target.value) / 100);
-    manualUntilPerf = performance.now() + 8000;
+    manualUntilPerf = resumeDeadline();
   });
 
   // Device-appropriate control hints; follow primary-pointer changes
@@ -1960,8 +2191,10 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
     document.body.dataset.device = isTouchDevice ? 'touch' : 'mouse';
     if (els.hint) {
       els.hint.textContent = isTouchDevice
-        ? 'スワイプ: 地球を回す / ピンチ: 拡大縮小 / ラベルをダブルタップ: フォーカス'
-        : 'ドラッグ: 地球を回す / ホイール: 拡大縮小 / ラベルをダブルクリック: フォーカス / S: 設定 / H: UI切替 / F: 全画面';
+        ? t('スワイプ: 地球を回す / ピンチ: 拡大縮小 / ラベルをダブルタップ: フォーカス',
+            'Swipe: rotate / Pinch: zoom / Double-tap a label: focus')
+        : t('ドラッグ: 地球を回す / ホイール: 拡大縮小 / ラベルをダブルクリック: フォーカス / S: 設定 / H: UI切替 / F: 全画面',
+            'Drag: rotate / Wheel: zoom / Double-click a label: focus / S: settings / H: UI / F: fullscreen');
     }
   }
   applyDeviceMode();

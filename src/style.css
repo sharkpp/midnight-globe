@@ -118,6 +118,10 @@ body[data-ui="button"] .hud *, body[data-ui="hidden"] .hud * { pointer-events: n
 .city-card .city-time { font-family: var(--mono); font-size: 17px; color: var(--accent); font-variant-numeric: tabular-nums; }
 .city-card .city-sub { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .next-after { margin-top: 12px; font-size: 12px; color: var(--muted); line-height: 1.7; }
+.next-after-line {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#next-panel[hidden] { display: none; }
 .next-after b { color: var(--text); font-weight: 600; }
 
 #tz-panel { right: 24px; top: 50%; transform: translateY(-50%); width: 330px; max-height: 76vh; display: flex; flex-direction: column; }
@@ -255,6 +259,8 @@ input[type="range"] { accent-color: var(--accent); }
   backdrop-filter: blur(8px); box-shadow: 0 0 14px rgba(0,0,0,.45);
 }
 #zoom-controls button:hover { border-color: var(--accent); box-shadow: 0 0 16px var(--accent-dim); }
+#next-toggle { font-family: var(--mono); font-size: 12px !important; }
+#next-toggle.off { opacity: 0.4; text-decoration: line-through; }
 #zoom-value {
   font-family: var(--mono); font-size: 11px; color: var(--muted);
   background: var(--panel); border: 1px solid var(--panel-border);
