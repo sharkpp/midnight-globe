@@ -6,17 +6,24 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const tags = process.argv.slice(2).filter(Boolean);
+// Arguments are tags, optionally as tag=YYYY-MM-DD with the release date.
+const parsed = process.argv.slice(2).filter(Boolean).map((a) => {
+  const [tag, date] = a.split('=');
+  return { tag, date: date || '' };
+});
+const tags = parsed.map((p) => p.tag);
+const dates = Object.fromEntries(parsed.map((p) => [p.tag, p.date]));
 const latest = tags.length ? tags[tags.length - 1] : null;
 
 const entries = [
-  { id: 'canary', label: 'Canary (main, latest development)', path: 'canary/' },
-  ...(latest ? [{ id: 'latest', label: `Latest release (${latest})`, path: 'latest/' }] : []),
-  ...tags.slice().reverse().map((t) => ({ id: t, label: t, path: `${t}/` })),
+  { id: 'canary', label: 'Canary (main, latest development)', date: '', path: 'canary/' },
+  ...(latest ? [{ id: 'latest', label: `Latest release (${latest})`, date: dates[latest] || '', path: 'latest/' }] : []),
+  ...tags.slice().reverse().map((t) => ({ id: t, label: t, date: dates[t] || '', path: `${t}/` })),
 ];
 
 const rows = entries.map((e) =>
-  `      <li><a href="${e.path}">${e.label}</a></li>`).join('\n');
+  `      <tr><td>${e.label}</td><td>${e.date}</td>` +
+  `<td><a href="${e.path}">Open</a></td></tr>`).join('\n');
 const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -28,16 +35,19 @@ const html = `<!DOCTYPE html>
          max-width:560px; margin:48px auto; padding:0 20px; }
   h1 { letter-spacing:.25em; font-size:20px; }
   a { color:#22d3ee; }
-  li { margin:10px 0; font-size:17px; }
+  table { border-collapse:collapse; width:100%; }
+  th, td { text-align:left; padding:9px 10px; border-bottom:1px solid #164e63; font-size:16px; }
+  th { color:#7d9bb5; font-size:13px; letter-spacing:.1em; }
   p { color:#7d9bb5; line-height:1.7; }
 </style>
 </head>
 <body>
   <h1>MIDNIGHT GLOBE</h1>
   <p>Choose a version. The site root serves the Canary build.</p>
-  <ul>
+  <table>
+    <tr><th>Version</th><th>Released</th><th>URL</th></tr>
 ${rows}
-  </ul>
+  </table>
   <p><a href="https://github.com/sharkpp/midnight-globe/releases">Release notes on GitHub</a></p>
 </body>
 </html>

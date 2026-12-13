@@ -3,14 +3,18 @@
 地球をゆっくり回しながら、世界中のタイムゾーンの「0時（真夜中）」を
 カウントダウンするダーク＆サイバーなウェブアプリです。
 
-**公開版: https://sharkpp.github.io/midnight-globe/**（Canary = `main` の最新）
-（`main` へのpushで GitHub Actions が自動デプロイします）
+公開版: [sharkpp.github.io/midnight-globe](https://sharkpp.github.io/midnight-globe/)
+（Canary = `main` の最新。`main` へのpushで GitHub Actions が自動デプロイします）
 
-バージョン切り替え:
-- Canary: https://sharkpp.github.io/midnight-globe/canary/
-- 最新リリース: https://sharkpp.github.io/midnight-globe/latest/
-- 過去リリース: https://sharkpp.github.io/midnight-globe/v1.5.0/ のようにタグ名のサブパス
-- 一覧: https://sharkpp.github.io/midnight-globe/versions.html
+バージョン一覧（[一覧ページ](https://sharkpp.github.io/midnight-globe/versions.html)）:
+
+<!-- versions:start -->
+| バージョン | リリース日 | 公開URL |
+|---|---|---|
+| Canary | main の最新（随時更新） | [開く](https://sharkpp.github.io/midnight-globe/canary/) |
+| latest（v1.5.0） | 2026-12-14 | [開く](https://sharkpp.github.io/midnight-globe/latest/) |
+| v1.5.0 | 2026-12-14 | [開く](https://sharkpp.github.io/midnight-globe/v1.5.0/) |
+<!-- versions:end -->
 
 `index.html` をブラウザで開くだけでも動きます（単一ファイル、ビルド不要、
 外部依存は時刻補正APIのみ）。
@@ -105,7 +109,9 @@ node --test test/time-core.test.mjs
 
 1. `CHANGELOG.md` の Unreleased を新バージョンの節にし、`package.json` の version を上げる
 2. コミットして `main` にpush（Canaryが更新される）
-3. `git tag vX.Y.Z && git push origin vX.Y.Z`
+3. `git tag vX.Y.Z` して `node tools/update-readme-versions.mjs` で
+   上のバージョン表を更新し、コミットしてから
+   `git push origin main vX.Y.Z`
 
 タグをpushすると、GitHub Release（リリースノートは CHANGELOG の該当節＋
 直前タグからのコミット一覧）と、GitHub Pages の `/latest/` および

@@ -50,7 +50,8 @@ jobs:
             mkdir -p _site/latest
             cp "_site/$latest/index.html" _site/latest/index.html
           fi
-          node tools/versions-page.mjs $tags
+          dated="$(git for-each-ref refs/tags/v* --sort=v:refname --format='%(refname:short)=%(taggerdate:short)')"
+          node tools/versions-page.mjs $dated
           find _site -maxdepth 2 -type f | sort
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
