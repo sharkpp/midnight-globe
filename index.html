@@ -268,8 +268,8 @@ input[type="range"] { accent-color: var(--accent); }
 }
 #zoom-controls button:hover { border-color: var(--accent); box-shadow: 0 0 16px var(--accent-dim); }
 #next-toggle { font-family: var(--mono); font-size: 12px !important; }
-#zoom-reset { width: 62px; font-size: 12.5px; font-weight: 600; letter-spacing: 0.04em; }
-body[data-device="touch"] #zoom-reset { width: 72px; font-size: 14px; }
+#zoom-reset { width: 62px; font-size: 12.5px; font-weight: 600; letter-spacing: 0.04em; white-space: nowrap; }
+body[data-device="touch"] #zoom-reset { width: 72px; height: 54px; font-size: 14px; }
 .tz-nav { display: flex; gap: 6px; }
 .tz-nav button { width: 28px; font-size: 13px; }
 body[data-device="touch"] .tz-nav button { width: 33px; }
@@ -294,7 +294,7 @@ body[data-device="touch"] .tz-nav button { width: 33px; }
   border-radius: 8px; padding: 2px 0; width: 42px; text-align: center;
 }
 body[data-ui="hidden"] #zoom-controls { opacity: 0; pointer-events: none; }
-body[data-device="touch"] #zoom-controls button { width: 54px; height: 54px; font-size: 23px; }
+body[data-device="touch"] #zoom-controls > button:not(#zoom-reset) { width: 54px; height: 54px; font-size: 23px; }
 body[data-device="touch"] #zoom-value { width: 54px; font-size: 12px; }
 body[data-device="touch"] #settings-button { width: 56px; height: 56px; font-size: 25px; }
 body[data-device="touch"] .tz-row { padding: 11px 8px; }
@@ -348,7 +348,7 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
   .sync-status { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 48vw; }
   #tz-panel { display: none !important; }
   #next-panel {
-    left: 8px; right: 8px; bottom: 40px;
+    left: 8px; right: 66px; bottom: 40px;
     max-height: 37vh; padding: 11px 13px;
   }
   .next-offset { font-size: 13px; margin-top: 6px; }
@@ -364,11 +364,12 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
     top: 62px; left: 8px; right: 8px; bottom: auto;
     flex-direction: row; flex-wrap: wrap; justify-content: flex-start; gap: 5px;
   }
-  #zoom-controls button { width: 40px; height: 40px; font-size: 17px; border-radius: 10px; }
-  #zoom-reset { width: 56px; font-size: 11.5px; }
-  .tz-nav button { width: 34px; }
+  #zoom-controls > button:not(#zoom-reset),
+  body[data-device="touch"] #zoom-controls > button:not(#zoom-reset) { width: 40px; height: 40px; font-size: 17px; border-radius: 10px; }
+  #zoom-reset, body[data-device="touch"] #zoom-reset { width: 56px; height: 40px; font-size: 11.5px; border-radius: 10px; }
+  .tz-nav button, body[data-device="touch"] .tz-nav button { width: 34px; height: 40px; }
   #zoom-value { width: 44px; height: 40px; display: flex; align-items: center; justify-content: center; }
-  #settings-button { width: 48px; height: 48px; font-size: 21px; right: 10px; bottom: 46px; }
+  #settings-button, body[data-device="touch"] #settings-button { width: 48px; height: 48px; font-size: 21px; right: 10px; bottom: 46px; }
   #hud-bottom { padding: 6px 10px; font-size: 11px; }
   #tz-toast { top: 112px; font-size: 12.5px; }
 }
@@ -398,11 +399,12 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
     left: auto; right: 68px; bottom: 10px; top: auto;
     flex-direction: row; gap: 5px;
   }
-  #zoom-controls button { width: 38px; height: 38px; font-size: 16px; border-radius: 10px; }
-  #zoom-reset { width: 54px; font-size: 11px; }
-  .tz-nav button { width: 32px; }
+  #zoom-controls > button:not(#zoom-reset),
+  body[data-device="touch"] #zoom-controls > button:not(#zoom-reset) { width: 38px; height: 38px; font-size: 16px; border-radius: 10px; }
+  #zoom-reset, body[data-device="touch"] #zoom-reset { width: 54px; height: 38px; font-size: 11px; border-radius: 10px; }
+  .tz-nav button, body[data-device="touch"] .tz-nav button { width: 32px; height: 38px; }
   #zoom-value { width: 42px; height: 38px; display: flex; align-items: center; justify-content: center; }
-  #settings-button { width: 48px; height: 48px; font-size: 21px; right: 10px; bottom: 10px; }
+  #settings-button, body[data-device="touch"] #settings-button { width: 48px; height: 48px; font-size: 21px; right: 10px; bottom: 10px; }
   body[data-ui="full"] #settings-button { bottom: 10px; }
   #hud-bottom { padding: 6px 12px; font-size: 11px; }
   .bottom-hint { display: none; }
