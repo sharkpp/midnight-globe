@@ -436,6 +436,33 @@ body[data-ui-fade="true"] #celebration {
 #countdown-overlay, #celebration { transition: opacity .45s ease, visibility .45s; }
 #settings { transition: opacity .35s ease, visibility .35s; }
 
+
+/* Panel close badge: accent circle overlapping the corner with a
+   dark notch ring, like a cut-out in the panel border. */
+.panel-close {
+  position: absolute; top: -15px; right: -15px; z-index: 3;
+  width: 34px; height: 34px; border-radius: 50%;
+  border: none; cursor: pointer;
+  background: var(--accent); color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 0 0 6px #04101f, 0 4px 14px rgba(0,0,0,.55),
+    0 0 16px var(--accent-dim);
+  transition: transform .18s ease, filter .18s ease;
+}
+.panel-close:hover { transform: scale(1.1); filter: brightness(1.12); }
+.panel-close:active { transform: scale(.96); }
+.panel-close svg { width: 17px; height: 17px; }
+#zoom-reset svg { width: 20px; height: 20px; vertical-align: middle; }
+.licenses { margin-top: 14px; font-size: 11.5px; color: var(--muted); line-height: 1.7; }
+.licenses-title { letter-spacing: 0.2em; font-size: 11px; margin-bottom: 4px; }
+.licenses ul { margin: 0; padding-left: 16px; }
+.licenses a { color: var(--accent); }
+@media (max-width: 760px), (orientation: landscape) and (max-height: 560px) {
+  /* panels scroll on small screens, so keep the badge inside */
+  .panel-close { top: 8px; right: 8px; width: 30px; height: 30px; }
+  #zoom-reset, body[data-device="touch"] #zoom-reset { width: 40px; }
+}
+
 </style>
 </head>
 <body data-ui="full" data-accent="cyan">
@@ -461,6 +488,7 @@ body[data-ui-fade="true"] #celebration {
 
 <main id="hud-main" class="hud">
   <section id="next-panel" class="panel" aria-live="off">
+    <button id="next-close" class="panel-close" type="button" aria-label="NEXT MIDNIGHTを閉じる" title="閉じる"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button>
     <div class="panel-label"><span class="pulse-dot"></span>NEXT MIDNIGHT</div>
     <div id="next-offset" class="next-offset">UTC+9</div>
     <div id="next-countdown" class="next-countdown">--:--:--</div>
@@ -470,6 +498,7 @@ body[data-ui-fade="true"] #celebration {
   </section>
 
   <section id="tz-panel" class="panel">
+    <button id="tz-close" class="panel-close" type="button" aria-label="TIME ZONESを閉じる" title="閉じる"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button>
     <div class="panel-label">TIME ZONES <span id="tz-count" class="panel-label-sub"></span></div>
     <div id="tz-list" role="list"></div>
   </section>
@@ -503,7 +532,7 @@ body[data-ui-fade="true"] #celebration {
   <button id="zoom-in" type="button" aria-label="拡大" title="拡大 (+)">＋</button>
   <div id="zoom-value">100%</div>
   <button id="zoom-out" type="button" aria-label="縮小" title="縮小 (-)">−</button>
-  <button id="zoom-reset" type="button" aria-label="縮尺をリセット" title="縮尺リセット (0)">リセット</button>
+  <button id="zoom-reset" type="button" aria-label="縮尺をリセット" title="縮尺リセット (0)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 21l-6 -6"/><path d="M3.268 12.043a7.017 7.017 0 0 0 6.634 4.957a7.012 7.012 0 0 0 7.043 -6.131a7 7 0 0 0 -5.314 -7.672a7.021 7.021 0 0 0 -8.241 4.403"/><path d="M3 4v4h4"/></svg></button>
   <button id="next-toggle" type="button" aria-pressed="true" title="NEXT MIDNIGHT表示切替 (N)">0:00</button>
   <button id="fullscreen-toggle" type="button" aria-label="全画面表示切替" title="全画面表示切替 (F)">⛶</button>
   <div class="tz-nav">
@@ -675,6 +704,15 @@ body[data-ui-fade="true"] #celebration {
     </fieldset>
 
     <p class="note"><span id="version-line">MIDNIGHT GLOBE</span> · <a id="versions-link" href="versions.html">バージョン一覧</a></p>
+    <div class="licenses">
+      <div class="licenses-title">ライセンス</div>
+      <ul>
+        <li>MIDNIGHT GLOBE — MIT License © 2026 sharkpp</li>
+        <li>陸地データ: Natural Earth（パブリックドメイン）</li>
+        <li>アイコン: <a href="https://tabler.io/icons" target="_blank" rel="noopener">Tabler Icons</a> — MIT License © 2020-2026 Paweł Kuna</li>
+        <li>時刻API: timeapi.io / worldtimeapi.org / Cloudflare（実行時に取得）</li>
+      </ul>
+    </div>
     <p class="note">URLパラメータ: <code>?ui=button</code> / <code>?ui=hidden</code> で起動時のUIモードを指定できます（サイネージ用）。</p>
   </div>
 </aside>
@@ -1504,6 +1542,7 @@ window.MG_RECORD_HOOKS = false;
     }
 
     // focus timezone band: the longitude wedge that is about to hit 00:00
+    var p = null, started = false;
     if (focusGroup && focusStrength > 0.01) {
       var bandCenter = focusGroup.offsetMin / 4; // 15 deg per hour
       gtx.beginPath();
@@ -1626,6 +1665,8 @@ window.MG_RECORD_HOOKS = false;
 
   // Leader-line labels: one per visible timezone area, pointing from the
   // band's anchor point on the globe out to a label box around it.
+  var labelFades = {}; // key -> {alpha, snap} for per-label fade in/out
+  var lastCalloutPerf = 0;
   function drawCallouts(groups, focusGroup, nowMs, rgb, r) {
     lastCalloutBoxes = [];
     var alpha = calloutAlpha * introUiAlpha *
@@ -1684,121 +1725,19 @@ window.MG_RECORD_HOOKS = false;
     gtx.font = smallScreen
       ? '600 11px ui-monospace, Consolas, monospace'
       : '600 12.5px ui-monospace, Consolas, monospace';
-    items.forEach(function (it) {
-      var g = it.group;
-      var local = new Date(nowMs + g.offsetMin * 60000);
-      var time = TC.formatClock({
-        hour: local.getUTCHours(), minute: local.getUTCMinutes(),
-        second: local.getUTCSeconds()
-      }, { seconds: settings.seconds, hour12: settings.hour12 });
-      if (it.city) {
-        it.line1 = cityName(it.city) + '  ' + time;
-        it.line2 = g.label + ' / ' + it.city.tz;
-      } else {
-        it.line1 = g.label + '  ' + time;
-        it.line2 = cityJoin(g.cities.slice(0, 3).map(cityName)) +
-          (g.cities.length > 3 ? ' +' + (g.cities.length - 3) : '');
-      }
-      it.w = Math.max(gtx.measureText(it.line1).width,
-        gtx.measureText(it.line2).width) + 20;
-      it.h = smallScreen ? 31 : separate ? 34 : 38;
-      if (overlay) { it.x = it.anchor.x; it.y = it.anchor.y; }
-    });
-
-    function drawSkippedDots(list) {
-      list.forEach(function (it) {
-        if (!it.skipped) return;
-        gtx.beginPath();
-        gtx.arc(it.anchor.x, it.anchor.y, 2, 0, Math.PI * 2);
-        gtx.fillStyle = rgba(rgb, 0.55);
-        gtx.fill();
-      });
-    }
-
-    if (overlay) {
-      // Labels sit on the globe at their anchor. Keep the important /
-      // front-facing ones; skip boxes that would overlap an accepted one.
-      var accepted = [];
-      items.sort(function (a, b) {
-        return (b.hot - a.hot) || (b.anchor.depth - a.anchor.depth);
-      }).forEach(function (it) {
-        it.bx = Math.max(8, Math.min(view.w - it.w - 8, it.x - it.w / 2));
-        it.by = Math.max(8, Math.min(view.h - it.h - 8, it.y - it.h / 2));
-        var clash = accepted.some(function (a) {
-          return it.bx < a.bx + a.w + 4 && a.bx < it.bx + it.w + 4 &&
-            it.by < a.by + a.h + 4 && a.by < it.by + it.h + 4;
-        });
-        if (clash && !it.hot) { it.skipped = true; return; }
-        accepted.push(it);
-      });
-      drawSkippedDots(items);
-      items = accepted;
-    } else if (separate) {
-      // Too many labels to show all: keep the important / front-facing
-      // ones, skip labels that would overlap on the same side. Zooming
-      // in or rotating brings the skipped ones into view.
-      var accepted2 = [];
-      items.sort(function (a, b) {
-        return (b.hot - a.hot) || (b.anchor.depth - a.anchor.depth);
-      }).forEach(function (it) {
-        it.y = Math.max(topLimit, Math.min(bottomLimit, it.y));
-        var side = it.x < view.cx ? -1 : 1;
-        var clash = accepted2.some(function (a) {
-          return (a.x < view.cx ? -1 : 1) === side &&
-            Math.abs(a.y - it.y) < minGap;
-        });
-        if (clash && !it.hot) { it.skipped = true; return; }
-        accepted2.push(it);
-      });
-      drawSkippedDots(items);
-      items = accepted2;
-    } else {
-      // Resolve vertical overlaps separately on each side.
-      [-1, 1].forEach(function (side) {
-        var sideItems = items.filter(function (it) {
-          return (it.x < view.cx ? -1 : 1) === side;
-        }).sort(function (a, b) { return a.y - b.y; });
-        for (var i = 1; i < sideItems.length; i++) {
-          if (sideItems[i].y - sideItems[i - 1].y < minGap) {
-            sideItems[i].y = sideItems[i - 1].y + minGap;
-          }
-        }
-        var overflow = sideItems.length
-          ? sideItems[sideItems.length - 1].y - bottomLimit : 0;
-        if (overflow > 0) sideItems.forEach(function (it) { it.y -= overflow; });
-        sideItems.forEach(function (it) { it.y = Math.max(topLimit, it.y); });
-      });
-      // Drop labels whose boxes still overlap (e.g. both sides at the
-      // top on a narrow screen); hot/front-facing labels win.
-      var accepted3 = [];
-      items.slice().sort(function (a, b) {
-        return (b.hot - a.hot) || (b.anchor.depth - a.anchor.depth);
-      }).forEach(function (it) {
-        it.bx = Math.max(8, Math.min(view.w - it.w - 8, it.x - it.w / 2));
-        it.by = it.y - it.h / 2;
-        var clash = accepted3.some(function (a) {
-          return it.bx < a.bx + a.w + 3 && a.bx < it.bx + it.w + 3 &&
-            it.by < a.by + a.h + 3 && a.by < it.by + it.h + 3;
-        });
-        if (clash && !it.hot) { it.skipped = true; return; }
-        accepted3.push(it);
-      });
-      drawSkippedDots(items);
-      items = accepted3;
-    }
-
-    items.forEach(function (it) {
+    // Per-label fade: labels fade in when they appear and fade out
+    // (from their last position) when decluttering/rotation drops
+    // them, instead of popping. ~0.65s each way when UI fade is on.
+    var perfNow = perfNowMs();
+    var fadeDt = Math.min(0.1, Math.max(0, (perfNow - lastCalloutPerf) / 1000));
+    lastCalloutPerf = perfNow;
+    var fadeRate = settings.uiFade ? fadeDt / 0.65 : 1;
+    var seenKeys = {};
+    function drawItem(it, itemAlpha) {
       var g = it.group;
       var w = it.w, h = it.h;
-      var bx = overlay ? it.bx
-        : Math.max(8, Math.min(view.w - w - 8, it.x - w / 2));
-      var by = overlay ? it.by : it.y - h / 2;
-      lastCalloutBoxes.push({
-        x: bx, y: by, w: w, h: h, offsetMin: g.offsetMin,
-        lon: it.city ? it.city.lon : null,
-        lat: it.city ? it.city.lat : null
-      });
-
+      var bx = it.bx, by = it.by;
+      gtx.globalAlpha = alpha * itemAlpha;
       if (!overlay) {
         var edgeX = it.x < view.cx ? bx + w : bx;
         var elbowX = view.cx + Math.cos(it.angle) * r * 1.07;
@@ -1813,7 +1752,6 @@ window.MG_RECORD_HOOKS = false;
         gtx.stroke();
         gtx.shadowBlur = 0;
       }
-
       gtx.beginPath();
       if (gtx.roundRect) gtx.roundRect(bx, by, w, h, 8); else gtx.rect(bx, by, w, h);
       gtx.fillStyle = it.hot ? 'rgba(4,26,48,0.92)'
@@ -1830,12 +1768,39 @@ window.MG_RECORD_HOOKS = false;
       gtx.font = smallScreen ? '10px sans-serif' : '11px sans-serif';
       gtx.fillStyle = 'rgba(150,185,210,0.95)';
       gtx.fillText(it.line2, bx + 10, by + h / 2 + 12);
-
-      // Anchor dot on top (in overlay mode it marks the exact spot).
       gtx.beginPath();
       gtx.arc(it.anchor.x, it.anchor.y, it.hot ? 3.6 : 2.4, 0, Math.PI * 2);
       gtx.fillStyle = it.hot ? '#ffffff' : rgba(rgb, 0.85);
       gtx.fill();
+    }
+    items.forEach(function (it) {
+      var g = it.group;
+      it.bx = overlay ? it.bx
+        : Math.max(8, Math.min(view.w - it.w - 8, it.x - it.w / 2));
+      it.by = overlay ? it.by : it.y - it.h / 2;
+      lastCalloutBoxes.push({
+        x: it.bx, y: it.by, w: it.w, h: it.h, offsetMin: g.offsetMin,
+        lon: it.city ? it.city.lon : null,
+        lat: it.city ? it.city.lat : null
+      });
+      var key = it.city ? 'city:' + it.city.tz : 'off:' + g.offsetMin;
+      seenKeys[key] = true;
+      var entry = labelFades[key];
+      if (!entry) entry = labelFades[key] = { alpha: 0, snap: null };
+      entry.alpha = Math.min(1, entry.alpha + fadeRate);
+      entry.snap = it;
+      drawItem(it, entry.alpha);
+    });
+    // fading-out ghosts at their last position
+    Object.keys(labelFades).forEach(function (key) {
+      if (seenKeys[key]) return;
+      var entry = labelFades[key];
+      entry.alpha -= fadeRate;
+      if (entry.alpha <= 0 || !entry.snap) {
+        delete labelFades[key];
+        return;
+      }
+      drawItem(entry.snap, entry.alpha);
     });
     gtx.restore();
   }
@@ -2315,8 +2280,8 @@ window.MG_RECORD_HOOKS = false;
     var calloutTarget = settings.callouts ? 1 : 0;
     if (settings.uiFade) {
       var cdt = Math.min(0.1, Math.max(0, (perfNow - lastFrame) / 1000));
-      calloutAlpha += Math.max(-cdt * 2.4,
-        Math.min(cdt * 2.4, calloutTarget - calloutAlpha));
+      calloutAlpha += Math.max(-cdt * 1.5,
+        Math.min(cdt * 1.5, calloutTarget - calloutAlpha));
     } else {
       calloutAlpha = calloutTarget;
     }
@@ -2805,6 +2770,14 @@ window.MG_RECORD_HOOKS = false;
   });
   $('tz-prev').addEventListener('click', function () { stepTimezone(-1); });
   $('tz-next').addEventListener('click', function () { stepTimezone(1); });
+  $('next-close').addEventListener('click', function () {
+    settings.showNext = false;
+    saveSettings(); applySettings(); bindSettings();
+  });
+  $('tz-close').addEventListener('click', function () {
+    settings.showList = false;
+    saveSettings(); applySettings(); bindSettings();
+  });
   els.nextToggle.addEventListener('click', function () {
     settings.showNext = !settings.showNext;
     saveSettings(); applySettings();

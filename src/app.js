@@ -562,6 +562,7 @@
     }
 
     // focus timezone band: the longitude wedge that is about to hit 00:00
+    var p = null, started = false;
     if (focusGroup && focusStrength > 0.01) {
       var bandCenter = focusGroup.offsetMin / 4; // 15 deg per hour
       gtx.beginPath();
@@ -684,6 +685,8 @@
 
   // Leader-line labels: one per visible timezone area, pointing from the
   // band's anchor point on the globe out to a label box around it.
+  var labelFades = {}; // key -> {alpha, snap} for per-label fade in/out
+  var lastCalloutPerf = 0;
   function drawCallouts(groups, focusGroup, nowMs, rgb, r) {
     lastCalloutBoxes = [];
     var alpha = calloutAlpha * introUiAlpha *
@@ -742,121 +745,19 @@
     gtx.font = smallScreen
       ? '600 11px ui-monospace, Consolas, monospace'
       : '600 12.5px ui-monospace, Consolas, monospace';
-    items.forEach(function (it) {
-      var g = it.group;
-      var local = new Date(nowMs + g.offsetMin * 60000);
-      var time = TC.formatClock({
-        hour: local.getUTCHours(), minute: local.getUTCMinutes(),
-        second: local.getUTCSeconds()
-      }, { seconds: settings.seconds, hour12: settings.hour12 });
-      if (it.city) {
-        it.line1 = cityName(it.city) + '  ' + time;
-        it.line2 = g.label + ' / ' + it.city.tz;
-      } else {
-        it.line1 = g.label + '  ' + time;
-        it.line2 = cityJoin(g.cities.slice(0, 3).map(cityName)) +
-          (g.cities.length > 3 ? ' +' + (g.cities.length - 3) : '');
-      }
-      it.w = Math.max(gtx.measureText(it.line1).width,
-        gtx.measureText(it.line2).width) + 20;
-      it.h = smallScreen ? 31 : separate ? 34 : 38;
-      if (overlay) { it.x = it.anchor.x; it.y = it.anchor.y; }
-    });
-
-    function drawSkippedDots(list) {
-      list.forEach(function (it) {
-        if (!it.skipped) return;
-        gtx.beginPath();
-        gtx.arc(it.anchor.x, it.anchor.y, 2, 0, Math.PI * 2);
-        gtx.fillStyle = rgba(rgb, 0.55);
-        gtx.fill();
-      });
-    }
-
-    if (overlay) {
-      // Labels sit on the globe at their anchor. Keep the important /
-      // front-facing ones; skip boxes that would overlap an accepted one.
-      var accepted = [];
-      items.sort(function (a, b) {
-        return (b.hot - a.hot) || (b.anchor.depth - a.anchor.depth);
-      }).forEach(function (it) {
-        it.bx = Math.max(8, Math.min(view.w - it.w - 8, it.x - it.w / 2));
-        it.by = Math.max(8, Math.min(view.h - it.h - 8, it.y - it.h / 2));
-        var clash = accepted.some(function (a) {
-          return it.bx < a.bx + a.w + 4 && a.bx < it.bx + it.w + 4 &&
-            it.by < a.by + a.h + 4 && a.by < it.by + it.h + 4;
-        });
-        if (clash && !it.hot) { it.skipped = true; return; }
-        accepted.push(it);
-      });
-      drawSkippedDots(items);
-      items = accepted;
-    } else if (separate) {
-      // Too many labels to show all: keep the important / front-facing
-      // ones, skip labels that would overlap on the same side. Zooming
-      // in or rotating brings the skipped ones into view.
-      var accepted2 = [];
-      items.sort(function (a, b) {
-        return (b.hot - a.hot) || (b.anchor.depth - a.anchor.depth);
-      }).forEach(function (it) {
-        it.y = Math.max(topLimit, Math.min(bottomLimit, it.y));
-        var side = it.x < view.cx ? -1 : 1;
-        var clash = accepted2.some(function (a) {
-          return (a.x < view.cx ? -1 : 1) === side &&
-            Math.abs(a.y - it.y) < minGap;
-        });
-        if (clash && !it.hot) { it.skipped = true; return; }
-        accepted2.push(it);
-      });
-      drawSkippedDots(items);
-      items = accepted2;
-    } else {
-      // Resolve vertical overlaps separately on each side.
-      [-1, 1].forEach(function (side) {
-        var sideItems = items.filter(function (it) {
-          return (it.x < view.cx ? -1 : 1) === side;
-        }).sort(function (a, b) { return a.y - b.y; });
-        for (var i = 1; i < sideItems.length; i++) {
-          if (sideItems[i].y - sideItems[i - 1].y < minGap) {
-            sideItems[i].y = sideItems[i - 1].y + minGap;
-          }
-        }
-        var overflow = sideItems.length
-          ? sideItems[sideItems.length - 1].y - bottomLimit : 0;
-        if (overflow > 0) sideItems.forEach(function (it) { it.y -= overflow; });
-        sideItems.forEach(function (it) { it.y = Math.max(topLimit, it.y); });
-      });
-      // Drop labels whose boxes still overlap (e.g. both sides at the
-      // top on a narrow screen); hot/front-facing labels win.
-      var accepted3 = [];
-      items.slice().sort(function (a, b) {
-        return (b.hot - a.hot) || (b.anchor.depth - a.anchor.depth);
-      }).forEach(function (it) {
-        it.bx = Math.max(8, Math.min(view.w - it.w - 8, it.x - it.w / 2));
-        it.by = it.y - it.h / 2;
-        var clash = accepted3.some(function (a) {
-          return it.bx < a.bx + a.w + 3 && a.bx < it.bx + it.w + 3 &&
-            it.by < a.by + a.h + 3 && a.by < it.by + it.h + 3;
-        });
-        if (clash && !it.hot) { it.skipped = true; return; }
-        accepted3.push(it);
-      });
-      drawSkippedDots(items);
-      items = accepted3;
-    }
-
-    items.forEach(function (it) {
+    // Per-label fade: labels fade in when they appear and fade out
+    // (from their last position) when decluttering/rotation drops
+    // them, instead of popping. ~0.65s each way when UI fade is on.
+    var perfNow = perfNowMs();
+    var fadeDt = Math.min(0.1, Math.max(0, (perfNow - lastCalloutPerf) / 1000));
+    lastCalloutPerf = perfNow;
+    var fadeRate = settings.uiFade ? fadeDt / 0.65 : 1;
+    var seenKeys = {};
+    function drawItem(it, itemAlpha) {
       var g = it.group;
       var w = it.w, h = it.h;
-      var bx = overlay ? it.bx
-        : Math.max(8, Math.min(view.w - w - 8, it.x - w / 2));
-      var by = overlay ? it.by : it.y - h / 2;
-      lastCalloutBoxes.push({
-        x: bx, y: by, w: w, h: h, offsetMin: g.offsetMin,
-        lon: it.city ? it.city.lon : null,
-        lat: it.city ? it.city.lat : null
-      });
-
+      var bx = it.bx, by = it.by;
+      gtx.globalAlpha = alpha * itemAlpha;
       if (!overlay) {
         var edgeX = it.x < view.cx ? bx + w : bx;
         var elbowX = view.cx + Math.cos(it.angle) * r * 1.07;
@@ -871,7 +772,6 @@
         gtx.stroke();
         gtx.shadowBlur = 0;
       }
-
       gtx.beginPath();
       if (gtx.roundRect) gtx.roundRect(bx, by, w, h, 8); else gtx.rect(bx, by, w, h);
       gtx.fillStyle = it.hot ? 'rgba(4,26,48,0.92)'
@@ -888,12 +788,39 @@
       gtx.font = smallScreen ? '10px sans-serif' : '11px sans-serif';
       gtx.fillStyle = 'rgba(150,185,210,0.95)';
       gtx.fillText(it.line2, bx + 10, by + h / 2 + 12);
-
-      // Anchor dot on top (in overlay mode it marks the exact spot).
       gtx.beginPath();
       gtx.arc(it.anchor.x, it.anchor.y, it.hot ? 3.6 : 2.4, 0, Math.PI * 2);
       gtx.fillStyle = it.hot ? '#ffffff' : rgba(rgb, 0.85);
       gtx.fill();
+    }
+    items.forEach(function (it) {
+      var g = it.group;
+      it.bx = overlay ? it.bx
+        : Math.max(8, Math.min(view.w - it.w - 8, it.x - it.w / 2));
+      it.by = overlay ? it.by : it.y - it.h / 2;
+      lastCalloutBoxes.push({
+        x: it.bx, y: it.by, w: it.w, h: it.h, offsetMin: g.offsetMin,
+        lon: it.city ? it.city.lon : null,
+        lat: it.city ? it.city.lat : null
+      });
+      var key = it.city ? 'city:' + it.city.tz : 'off:' + g.offsetMin;
+      seenKeys[key] = true;
+      var entry = labelFades[key];
+      if (!entry) entry = labelFades[key] = { alpha: 0, snap: null };
+      entry.alpha = Math.min(1, entry.alpha + fadeRate);
+      entry.snap = it;
+      drawItem(it, entry.alpha);
+    });
+    // fading-out ghosts at their last position
+    Object.keys(labelFades).forEach(function (key) {
+      if (seenKeys[key]) return;
+      var entry = labelFades[key];
+      entry.alpha -= fadeRate;
+      if (entry.alpha <= 0 || !entry.snap) {
+        delete labelFades[key];
+        return;
+      }
+      drawItem(entry.snap, entry.alpha);
     });
     gtx.restore();
   }
@@ -1373,8 +1300,8 @@
     var calloutTarget = settings.callouts ? 1 : 0;
     if (settings.uiFade) {
       var cdt = Math.min(0.1, Math.max(0, (perfNow - lastFrame) / 1000));
-      calloutAlpha += Math.max(-cdt * 2.4,
-        Math.min(cdt * 2.4, calloutTarget - calloutAlpha));
+      calloutAlpha += Math.max(-cdt * 1.5,
+        Math.min(cdt * 1.5, calloutTarget - calloutAlpha));
     } else {
       calloutAlpha = calloutTarget;
     }
@@ -1863,6 +1790,14 @@
   });
   $('tz-prev').addEventListener('click', function () { stepTimezone(-1); });
   $('tz-next').addEventListener('click', function () { stepTimezone(1); });
+  $('next-close').addEventListener('click', function () {
+    settings.showNext = false;
+    saveSettings(); applySettings(); bindSettings();
+  });
+  $('tz-close').addEventListener('click', function () {
+    settings.showList = false;
+    saveSettings(); applySettings(); bindSettings();
+  });
   els.nextToggle.addEventListener('click', function () {
     settings.showNext = !settings.showNext;
     saveSettings(); applySettings();

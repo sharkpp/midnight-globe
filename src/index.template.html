@@ -32,6 +32,7 @@
 
 <main id="hud-main" class="hud">
   <section id="next-panel" class="panel" aria-live="off">
+    <button id="next-close" class="panel-close" type="button" aria-label="NEXT MIDNIGHTを閉じる" title="閉じる"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button>
     <div class="panel-label"><span class="pulse-dot"></span>NEXT MIDNIGHT</div>
     <div id="next-offset" class="next-offset">UTC+9</div>
     <div id="next-countdown" class="next-countdown">--:--:--</div>
@@ -41,6 +42,7 @@
   </section>
 
   <section id="tz-panel" class="panel">
+    <button id="tz-close" class="panel-close" type="button" aria-label="TIME ZONESを閉じる" title="閉じる"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg></button>
     <div class="panel-label">TIME ZONES <span id="tz-count" class="panel-label-sub"></span></div>
     <div id="tz-list" role="list"></div>
   </section>
@@ -74,7 +76,7 @@
   <button id="zoom-in" type="button" aria-label="拡大" title="拡大 (+)">＋</button>
   <div id="zoom-value">100%</div>
   <button id="zoom-out" type="button" aria-label="縮小" title="縮小 (-)">−</button>
-  <button id="zoom-reset" type="button" aria-label="縮尺をリセット" title="縮尺リセット (0)">リセット</button>
+  <button id="zoom-reset" type="button" aria-label="縮尺をリセット" title="縮尺リセット (0)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 21l-6 -6"/><path d="M3.268 12.043a7.017 7.017 0 0 0 6.634 4.957a7.012 7.012 0 0 0 7.043 -6.131a7 7 0 0 0 -5.314 -7.672a7.021 7.021 0 0 0 -8.241 4.403"/><path d="M3 4v4h4"/></svg></button>
   <button id="next-toggle" type="button" aria-pressed="true" title="NEXT MIDNIGHT表示切替 (N)">0:00</button>
   <button id="fullscreen-toggle" type="button" aria-label="全画面表示切替" title="全画面表示切替 (F)">⛶</button>
   <div class="tz-nav">
@@ -246,6 +248,15 @@
     </fieldset>
 
     <p class="note"><span id="version-line">MIDNIGHT GLOBE</span> · <a id="versions-link" href="versions.html">バージョン一覧</a></p>
+    <div class="licenses">
+      <div class="licenses-title">ライセンス</div>
+      <ul>
+        <li>MIDNIGHT GLOBE — MIT License © 2026 sharkpp</li>
+        <li>陸地データ: Natural Earth（パブリックドメイン）</li>
+        <li>アイコン: <a href="https://tabler.io/icons" target="_blank" rel="noopener">Tabler Icons</a> — MIT License © 2020-2026 Paweł Kuna</li>
+        <li>時刻API: timeapi.io / worldtimeapi.org / Cloudflare（実行時に取得）</li>
+      </ul>
+    </div>
     <p class="note">URLパラメータ: <code>?ui=button</code> / <code>?ui=hidden</code> で起動時のUIモードを指定できます（サイネージ用）。</p>
   </div>
 </aside>
