@@ -402,3 +402,28 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
   .bottom-hint { display: none; }
   #tz-toast { bottom: 60px; font-size: 12.5px; }
 }
+
+
+/* ---- UI fade in/out + startup intro ---- */
+body { --intro-opacity: 1; }
+.hud, .panel, #zoom-controls, #settings-button {
+  opacity: var(--intro-opacity);
+}
+body[data-ui-fade="true"] .panel,
+body[data-ui-fade="true"] #settings,
+body[data-ui-fade="true"] #countdown-overlay,
+body[data-ui-fade="true"] #celebration {
+  transition: opacity .5s ease, visibility .5s;
+}
+.ui-faded {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  visibility: hidden;
+}
+.overlay-faded {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  visibility: hidden;
+}
+#countdown-overlay, #celebration { transition: opacity .45s ease, visibility .45s; }
+#settings { transition: opacity .35s ease, visibility .35s; }

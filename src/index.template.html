@@ -52,14 +52,14 @@
   <div class="bottom-hint" id="control-hint"></div>
 </footer>
 
-<div id="countdown-overlay" hidden>
+<div id="countdown-overlay" class="overlay-faded">
   <div id="countdown-ring" aria-hidden="true"></div>
   <div id="countdown-number">10</div>
   <div id="countdown-label"></div>
   <div id="countdown-cities" class="city-split countdown-split"></div>
 </div>
 
-<div id="celebration" hidden>
+<div id="celebration" class="overlay-faded">
   <div id="celebration-title">00:00</div>
   <div id="celebration-sub"></div>
   <div id="celebration-cities" class="city-split celebration-split"></div>
@@ -87,7 +87,7 @@
 
 <button id="settings-button" type="button" aria-label="設定を開く" title="設定 (S)">⚙</button>
 
-<aside id="settings" hidden aria-label="設定">
+<aside id="settings" class="ui-faded" aria-label="設定">
   <div class="settings-head">
     <h2>SETTINGS</h2>
     <button id="settings-close" type="button" aria-label="設定を閉じる">✕</button>
@@ -203,6 +203,25 @@
         </select>
       </label>
       <label class="check"><input type="checkbox" id="set-sound"> カウントダウン音・チャイム</label>
+      <label class="check"><input type="checkbox" id="set-bgm"> BGM</label>
+      <label>カウントダウン音のパターン
+        <select id="set-beep-pattern">
+          <option value="classic">クラシック</option>
+          <option value="soft">ソフト</option>
+          <option value="bell">ベル</option>
+          <option value="digital">デジタル</option>
+        </select>
+      </label>
+      <label>チャイムのパターン
+        <select id="set-chime-pattern">
+          <option value="classic">クラシック</option>
+          <option value="soft">ソフト</option>
+          <option value="bell">ベル</option>
+          <option value="digital">デジタル</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="set-intro"> 起動時の演出</label>
+      <label class="check"><input type="checkbox" id="set-ui-fade"> ラベル・UIのフェード</label>
     </fieldset>
 
     <fieldset>

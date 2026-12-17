@@ -411,6 +411,31 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
   #tz-toast { bottom: 60px; font-size: 12.5px; }
 }
 
+
+/* ---- UI fade in/out + startup intro ---- */
+body { --intro-opacity: 1; }
+.hud, .panel, #zoom-controls, #settings-button {
+  opacity: var(--intro-opacity);
+}
+body[data-ui-fade="true"] .panel,
+body[data-ui-fade="true"] #settings,
+body[data-ui-fade="true"] #countdown-overlay,
+body[data-ui-fade="true"] #celebration {
+  transition: opacity .5s ease, visibility .5s;
+}
+.ui-faded {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  visibility: hidden;
+}
+.overlay-faded {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  visibility: hidden;
+}
+#countdown-overlay, #celebration { transition: opacity .45s ease, visibility .45s; }
+#settings { transition: opacity .35s ease, visibility .35s; }
+
 </style>
 </head>
 <body data-ui="full" data-accent="cyan">
@@ -456,14 +481,14 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
   <div class="bottom-hint" id="control-hint"></div>
 </footer>
 
-<div id="countdown-overlay" hidden>
+<div id="countdown-overlay" class="overlay-faded">
   <div id="countdown-ring" aria-hidden="true"></div>
   <div id="countdown-number">10</div>
   <div id="countdown-label"></div>
   <div id="countdown-cities" class="city-split countdown-split"></div>
 </div>
 
-<div id="celebration" hidden>
+<div id="celebration" class="overlay-faded">
   <div id="celebration-title">00:00</div>
   <div id="celebration-sub"></div>
   <div id="celebration-cities" class="city-split celebration-split"></div>
@@ -491,7 +516,7 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
 
 <button id="settings-button" type="button" aria-label="設定を開く" title="設定 (S)">⚙</button>
 
-<aside id="settings" hidden aria-label="設定">
+<aside id="settings" class="ui-faded" aria-label="設定">
   <div class="settings-head">
     <h2>SETTINGS</h2>
     <button id="settings-close" type="button" aria-label="設定を閉じる">✕</button>
@@ -607,6 +632,25 @@ body[data-device="touch"] .tz-row { padding: 11px 8px; }
         </select>
       </label>
       <label class="check"><input type="checkbox" id="set-sound"> カウントダウン音・チャイム</label>
+      <label class="check"><input type="checkbox" id="set-bgm"> BGM</label>
+      <label>カウントダウン音のパターン
+        <select id="set-beep-pattern">
+          <option value="classic">クラシック</option>
+          <option value="soft">ソフト</option>
+          <option value="bell">ベル</option>
+          <option value="digital">デジタル</option>
+        </select>
+      </label>
+      <label>チャイムのパターン
+        <select id="set-chime-pattern">
+          <option value="classic">クラシック</option>
+          <option value="soft">ソフト</option>
+          <option value="bell">ベル</option>
+          <option value="digital">デジタル</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="set-intro"> 起動時の演出</label>
+      <label class="check"><input type="checkbox" id="set-ui-fade"> ラベル・UIのフェード</label>
     </fieldset>
 
     <fieldset>
@@ -912,13 +956,25 @@ window.MG_RECORD_HOOKS = false;
     autoFocus: true, focusLeadSec: 120,
     callouts: true, calloutDensity: 'all', calloutGrouping: 'group',
     calloutPlacement: 'around',
-    countdownSec: 10, effects: 'normal', sound: false,
+    countdownSec: 10, effects: 'max', sound: true,
+    bgm: true, beepPattern: 'classic', chimePattern: 'classic',
+    intro: true, uiFade: true,
     syncIntervalSec: 60
   };
   var settings = Object.assign({}, DEFAULTS);
   try {
     var saved = JSON.parse(localStorage.getItem('midnight-globe-settings-v1') || '{}');
     Object.keys(DEFAULTS).forEach(function (k) { if (k in saved) settings[k] = saved[k]; });
+    // One-time migration: sound on + max effects became the defaults.
+    if (Object.keys(saved).length && !saved._defaultsV2) {
+      settings.sound = true;
+      settings.effects = 'max';
+      saved._defaultsV2 = true;
+      try {
+        localStorage.setItem('midnight-globe-settings-v1',
+          JSON.stringify(Object.assign({}, settings, { _defaultsV2: true })));
+      } catch (e) {}
+    }
   } catch (e) { /* private mode etc. */ }
   var params = new URLSearchParams(location.search);
   if (['full', 'button', 'hidden'].indexOf(params.get('ui')) >= 0) settings.uiMode = params.get('ui');
@@ -982,6 +1038,13 @@ window.MG_RECORD_HOOKS = false;
     '演出の強さ': 'Effect intensity',
     '控えめ': 'Subtle', '通常': 'Normal', '最大': 'Maximum',
     'カウントダウン音・チャイム': 'Countdown beeps & chime',
+    'BGM': 'BGM',
+    'カウントダウン音のパターン': 'Countdown beep pattern',
+    'チャイムのパターン': 'Chime pattern',
+    'クラシック': 'Classic', 'ソフト': 'Soft', 'ベル': 'Bell',
+    'デジタル': 'Digital',
+    '起動時の演出': 'Startup animation',
+    'ラベル・UIのフェード': 'Fade labels & UI in/out',
     '時刻補正': 'Time correction',
     '外部APIとの再同期': 'Re-sync with external API',
     '最初だけ': 'Once at startup',
@@ -1049,16 +1112,23 @@ window.MG_RECORD_HOOKS = false;
     });
   }
 
+  // Virtual performance clock, only used by the intro-video recorder
+  // (MG_RECORD builds) to step frames deterministically at 30fps.
+  var recordPerf = null;
+  function perfNowMs() {
+    return recordPerf != null ? recordPerf : performance.now();
+  }
+
   // ---------- corrected clock ----------
   // correctionMs is added to Date.now(). Between syncs we ride on
   // performance.now() so system clock jumps do not disturb the countdown.
   var clock = {
     correctionMs: 0, synced: false, source: null, rttMs: null,
-    lastSyncAt: null, basePerf: performance.now(), baseCorrected: Date.now(),
+    lastSyncAt: null, basePerf: perfNowMs(), baseCorrected: Date.now(),
     syncing: false
   };
   function correctedNow() {
-    return clock.baseCorrected + (performance.now() - clock.basePerf);
+    return clock.baseCorrected + (perfNowMs() - clock.basePerf);
   }
   var demoShiftMs = 0;
   var recordShiftMs = 0; // intro-video recording only (MG_RECORD builds)
@@ -1125,7 +1195,7 @@ window.MG_RECORD_HOOKS = false;
       var correction = TC.correctionFromSample(sample.serverMs, sample.sentAt, sample.receivedAt);
       // Rebase the monotonic clock; keep demo shift untouched.
       clock.baseCorrected = Date.now() + correction;
-      clock.basePerf = performance.now();
+      clock.basePerf = perfNowMs();
       clock.correctionMs = correction;
       clock.synced = true;
       clock.source = sample.src.name;
@@ -1223,6 +1293,40 @@ window.MG_RECORD_HOOKS = false;
   var ftx = els.fx.getContext('2d');
   var view = { w: 0, h: 0, cx: 0, cy: 0, radius: 0, dpr: 1 };
   var centerLon = 139.7; // start looking at Japan
+  // Startup intro: small spinning globe grows to normal size, then
+  // labels and UI fade in. Runs on page open (navigation), not on a
+  // plain reload; a super-reload / cache-clear + open counts as
+  // navigation. Toggleable in settings.
+  var introStartPerf = null;
+  var introScale = 1;
+  var introLonOffset = 0;
+  var introUiAlpha = 1;
+  var calloutAlpha = 1;
+  function introWanted() {
+    if (!settings.intro) return false;
+    try {
+      var nav = performance.getEntriesByType('navigation')[0];
+      if (nav && nav.type === 'reload') return false;
+    } catch (e) {}
+    return true;
+  }
+  function updateIntro(perfNow) {
+    if (introStartPerf == null) { introScale = 1; introLonOffset = 0; introUiAlpha = 1; return; }
+    var t = (perfNow - introStartPerf) / 2400;
+    if (t >= 1) {
+      introStartPerf = null;
+      introScale = 1; introLonOffset = 0; introUiAlpha = 1;
+      document.body.style.setProperty('--intro-opacity', '1');
+      return;
+    }
+    var grow = Math.min(1, t / 0.72);
+    var ease = 1 - Math.pow(1 - grow, 3);
+    introScale = 0.30 + 0.70 * ease;
+    introLonOffset = -150 * (1 - ease);
+    var fade = Math.max(0, Math.min(1, (t - 0.52) / 0.42));
+    introUiAlpha = fade * fade * (3 - 2 * fade);
+    document.body.style.setProperty('--intro-opacity', String(introUiAlpha));
+  }
   var centerLat = settings.tilt;
   var zoom = 1;
   var manualZoom = 1;
@@ -1278,11 +1382,11 @@ window.MG_RECORD_HOOKS = false;
   var DEG = Math.PI / 180;
   // Orthographic projection. Returns null for the far side.
   function project(lat, lon) {
-    var phi = lat * DEG, lam = (lon - centerLon) * DEG;
+    var phi = lat * DEG, lam = (lon - centerLon - introLonOffset) * DEG;
     var phi0 = centerLat * DEG;
     var cosc = Math.sin(phi0) * Math.sin(phi) + Math.cos(phi0) * Math.cos(phi) * Math.cos(lam);
     if (cosc < 0.02) return null;
-    var r = view.radius * zoom * manualZoom;
+    var r = view.radius * zoom * manualZoom * introScale;
     return {
       x: view.cx + r * Math.cos(phi) * Math.sin(lam),
       y: view.cy - r * (Math.cos(phi0) * Math.sin(phi) - Math.sin(phi0) * Math.cos(phi) * Math.cos(lam)),
@@ -1292,7 +1396,7 @@ window.MG_RECORD_HOOKS = false;
 
   function drawGlobe(nowMs, focusGroup, focusStrength, groups) {
     var rgb = ACCENT_RGB[settings.accent] || ACCENT_RGB.cyan;
-    var r = view.radius * zoom * manualZoom;
+    var r = view.radius * zoom * manualZoom * introScale;
     gtx.clearRect(0, 0, view.w, view.h);
 
     // starfield (deterministic pseudo-random)
@@ -1447,7 +1551,10 @@ window.MG_RECORD_HOOKS = false;
   // band's anchor point on the globe out to a label box around it.
   function drawCallouts(groups, focusGroup, nowMs, rgb, r) {
     lastCalloutBoxes = [];
-    if (!settings.callouts) return;
+    var alpha = calloutAlpha * introUiAlpha;
+    if (alpha <= 0.01) return;
+    gtx.save();
+    gtx.globalAlpha = alpha;
     var next = groups[0];
     var separate = settings.calloutGrouping === 'city';
     var items = [];
@@ -1652,11 +1759,13 @@ window.MG_RECORD_HOOKS = false;
       gtx.fillStyle = it.hot ? '#ffffff' : rgba(rgb, 0.85);
       gtx.fill();
     });
+    gtx.restore();
   }
 
   // ---------- fireworks ----------
   var particles = [];
   var rockets = [];
+  var pendingFireworks = [];
   // Deadlines use performance.now(), NOT display time: demo mode shifts
   // display time into the future, and comparing against it made fireworks
   // run forever after the demo was cancelled.
@@ -1672,7 +1781,7 @@ window.MG_RECORD_HOOKS = false;
     celebrationUntilPerf = 0;
     celebrationShownUntilPerf = 0;
     celebrationGroup = null;
-    els.celebration.hidden = true;
+    els.celebration.classList.add('overlay-faded');
   }
 
   function launchFirework(big) {
@@ -1703,6 +1812,10 @@ window.MG_RECORD_HOOKS = false;
   }
   function drawFx(nowMs, perfNow) {
     ftx.clearRect(0, 0, view.w, view.h);
+    pendingFireworks = pendingFireworks.filter(function (p) {
+      if (perfNow >= p.at) { launchFirework(p.big); return false; }
+      return true;
+    });
     if (celebrationNewYear && perfNow < celebrationUntilPerf) {
       var rate = celebrationNewYear ? 0.30 : 0.16;
       if (settings.effects === 'max') rate *= 1.8;
@@ -1740,26 +1853,144 @@ window.MG_RECORD_HOOKS = false;
   }
 
   // ---------- sound ----------
+  // All audio is synthesized with WebAudio: countdown beeps, the
+  // midnight chime (both with selectable patterns) and a generative
+  // ambient BGM. Everything routes through masterGain so the intro
+  // video recorder can tap the real app audio.
   var audioCtx = null;
-  function beep(freq, durMs, gainValue) {
-    if (!settings.sound) return;
+  var masterGain = null;
+  var recordStreamDest = null;
+  function ensureAudio() {
+    if (!audioCtx) {
+      try {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = 0.9;
+        masterGain.connect(audioCtx.destination);
+        if (window.MG_RECORD_HOOKS && audioCtx.createMediaStreamDestination) {
+          recordStreamDest = audioCtx.createMediaStreamDestination();
+          masterGain.connect(recordStreamDest);
+        }
+      } catch (e) { audioCtx = null; }
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+  }
+  function tone(freq, durMs, gainValue, type, delayMs, harmonics) {
+    if (!ensureAudio()) return;
     try {
-      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-      var osc = audioCtx.createOscillator();
-      var gain = audioCtx.createGain();
-      osc.type = 'sine'; osc.frequency.value = freq;
-      gain.gain.setValueAtTime(gainValue || 0.12, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + durMs / 1000);
-      osc.connect(gain).connect(audioCtx.destination);
-      osc.start(); osc.stop(audioCtx.currentTime + durMs / 1000);
+      var t0 = audioCtx.currentTime + (delayMs || 0) / 1000;
+      var parts = harmonics || [[1, 1]];
+      parts.forEach(function (part) {
+        var osc = audioCtx.createOscillator();
+        var gain = audioCtx.createGain();
+        osc.type = type || 'sine';
+        osc.frequency.value = freq * part[0];
+        gain.gain.setValueAtTime((gainValue || 0.12) * part[1], t0);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + durMs / 1000);
+        osc.connect(gain).connect(masterGain);
+        osc.start(t0); osc.stop(t0 + durMs / 1000 + 0.05);
+      });
     } catch (e) { /* audio unavailable */ }
   }
+  function beep(freq, durMs, gainValue) {
+    if (!settings.sound) return;
+    tone(freq, durMs, gainValue, 'sine');
+  }
+  var BEEP_PATTERNS = {
+    classic: { type: 'sine', low: 587.33, high: 880, dur: 180, gain: 0.10 },
+    soft:    { type: 'sine', low: 523.25, high: 783.99, dur: 380, gain: 0.07 },
+    bell:    { type: 'triangle', low: 880, high: 1318.5, dur: 520, gain: 0.09,
+               harmonics: [[1, 1], [2.76, 0.35], [5.4, 0.12]] },
+    digital: { type: 'square', low: 1046.5, high: 1568, dur: 90, gain: 0.045 }
+  };
+  function beepCount(shown) {
+    if (!settings.sound) return;
+    var p = BEEP_PATTERNS[settings.beepPattern] || BEEP_PATTERNS.classic;
+    tone(shown <= 3 ? p.high : p.low, p.dur, p.gain, p.type, 0, p.harmonics);
+  }
+  var CHIME_PATTERNS = {
+    classic: { type: 'sine', dur: 900, gain: 0.14, step: 160,
+               normal: [659.25, 783.99, 1046.5],
+               newYear: [523.25, 659.25, 783.99, 1046.5, 1318.5] },
+    soft:    { type: 'sine', dur: 1400, gain: 0.09, step: 240,
+               normal: [523.25, 659.25, 783.99],
+               newYear: [392, 523.25, 659.25, 783.99, 1046.5] },
+    bell:    { type: 'triangle', dur: 1500, gain: 0.11, step: 200,
+               harmonics: [[1, 1], [2.76, 0.35], [5.4, 0.12]],
+               normal: [880, 1108.7, 1318.5],
+               newYear: [659.25, 880, 1108.7, 1318.5, 1760] },
+    digital: { type: 'square', dur: 220, gain: 0.05, step: 120,
+               normal: [1046.5, 1318.5, 1568],
+               newYear: [783.99, 1046.5, 1318.5, 1568, 2093] }
+  };
   function chime(newYear) {
     if (!settings.sound) return;
-    var notes = newYear ? [523.25, 659.25, 783.99, 1046.5, 1318.5] : [659.25, 783.99, 1046.5];
-    notes.forEach(function (f, i) { setTimeout(function () { beep(f, 900, 0.14); }, i * 160); });
+    var p = CHIME_PATTERNS[settings.chimePattern] || CHIME_PATTERNS.classic;
+    (newYear ? p.newYear : p.normal).forEach(function (f, i) {
+      tone(f, p.dur, p.gain, p.type, i * p.step, p.harmonics);
+    });
   }
+
+  // Generative ambient BGM: slow pad chords + soft arpeggio.
+  var bgmTimer = null;
+  var bgmStep = 0;
+  var BGM_CHORDS = [
+    [110.0, 164.81, 196.0, 261.63],   // Am7
+    [87.31, 130.81, 174.61, 220.0],   // Fmaj7
+    [130.81, 164.81, 196.0, 246.94],  // Cmaj7
+    [98.0, 146.83, 196.0, 293.66]     // G
+  ];
+  var BGM_ARP = [440, 523.25, 659.25, 783.99, 659.25, 523.25];
+  function bgmTick() {
+    if (!audioCtx || audioCtx.state !== 'running') return;
+    var chord = BGM_CHORDS[Math.floor(bgmStep / 8) % BGM_CHORDS.length];
+    if (bgmStep % 8 === 0) {
+      chord.forEach(function (f) {
+        // pad: two detuned triangles through a slow swell
+        [0, 4].forEach(function (detune) {
+          try {
+            var t0 = audioCtx.currentTime;
+            var osc = audioCtx.createOscillator();
+            var gain = audioCtx.createGain();
+            var filter = audioCtx.createBiquadFilter();
+            osc.type = 'triangle';
+            osc.frequency.value = f;
+            osc.detune.value = detune;
+            filter.type = 'lowpass'; filter.frequency.value = 900;
+            gain.gain.setValueAtTime(0.0001, t0);
+            gain.gain.exponentialRampToValueAtTime(0.028, t0 + 1.6);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 4.4);
+            osc.connect(filter).connect(gain).connect(masterGain);
+            osc.start(t0); osc.stop(t0 + 4.5);
+          } catch (e) {}
+        });
+      });
+    }
+    if (bgmStep % 2 === 0) {
+      var note = BGM_ARP[(bgmStep / 2) % BGM_ARP.length];
+      tone(note, 900, 0.022, 'sine');
+    }
+    bgmStep++;
+  }
+  function updateBgm() {
+    var want = settings.bgm;
+    if (want && !bgmTimer) {
+      ensureAudio();
+      bgmTimer = setInterval(bgmTick, 500);
+      bgmTick();
+    } else if (!want && bgmTimer) {
+      clearInterval(bgmTimer);
+      bgmTimer = null;
+    }
+  }
+  // Browsers block audio before a user gesture; start/resume on the
+  // first interaction so the default-on BGM and beeps can sound.
+  ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
+    window.addEventListener(ev, function () {
+      if (settings.bgm || settings.sound) { ensureAudio(); updateBgm(); }
+    }, { passive: true });
+  });
 
   // ---------- HUD rendering ----------
   function cityCardsHtml(group, nowMs) {
@@ -1814,7 +2045,7 @@ window.MG_RECORD_HOOKS = false;
               TC.formatDuration(g.msUntil) + '</b>') + '</div>';
       }).join('');
       var scrollTop = els.tzList.scrollTop;
-      els.tzPanel.hidden = !settings.showList;
+      els.tzPanel.classList.toggle('ui-faded', !settings.showList);
       els.tzCount.textContent = groups.length + ' zones';
       var ordered = settings.listSort === 'offset'
         ? groups.slice().sort(function (a, b) { return b.offsetMin - a.offsetMin; })
@@ -1875,10 +2106,10 @@ window.MG_RECORD_HOOKS = false;
     var durSec = celebrationNewYear ? 14 : 0;
     if (settings.effects === 'low') durSec *= 0.6;
     if (settings.effects === 'max') durSec *= 1.4;
-    celebrationUntilPerf = performance.now() + durSec * 1000;
-    celebrationShownUntilPerf = performance.now() +
+    celebrationUntilPerf = perfNowMs() + durSec * 1000;
+    celebrationShownUntilPerf = perfNowMs() +
       (celebrationNewYear ? 9000 : 4000);
-    els.celebration.hidden = false;
+    els.celebration.classList.remove('overlay-faded');
     els.celebration.className = celebrationNewYear ? 'new-year' : '';
     els.celebrationTitle.textContent = celebrationNewYear ? 'HAPPY NEW YEAR' : '00:00';
     var year = group.cities[0].parts.year;
@@ -1896,19 +2127,28 @@ window.MG_RECORD_HOOKS = false;
         els.flash.style.opacity = '0';
       });
       for (var i = 0; i < 7; i++) {
-        setTimeout(function () { launchFirework(true); }, i * 220);
+        pendingFireworks.push({ at: perfNowMs() + i * 220, big: true });
       }
     }
     chime(celebrationNewYear);
   }
 
   // ---------- main loop ----------
-  var lastFrame = performance.now();
+  var lastFrame = perfNowMs();
   var groupsCache = null;
   var groupsCacheAt = 0;
   function frame() {
-    requestAnimationFrame(frame);
-    var perfNow = performance.now();
+    if (recordPerf == null) requestAnimationFrame(frame);
+    var perfNow = perfNowMs();
+    updateIntro(perfNow);
+    var calloutTarget = settings.callouts ? 1 : 0;
+    if (settings.uiFade) {
+      var cdt = Math.min(0.1, Math.max(0, (perfNow - lastFrame) / 1000));
+      calloutAlpha += Math.max(-cdt * 2.4,
+        Math.min(cdt * 2.4, calloutTarget - calloutAlpha));
+    } else {
+      calloutAlpha = calloutTarget;
+    }
     var dt = Math.min(0.1, (perfNow - lastFrame) / 1000);
     lastFrame = perfNow;
     var nowMs = displayNow();
@@ -1981,21 +2221,21 @@ window.MG_RECORD_HOOKS = false;
     // big countdown overlay
     if (next.msUntil <= settings.countdownSec * 1000 && next.msUntil > 0) {
       var shown = Math.ceil(next.msUntil / 1000);
-      els.countdown.hidden = false;
+      els.countdown.classList.remove('overlay-faded');
       if (shown !== lastCountdownShown) {
         lastCountdownShown = shown;
         els.countdownNumber.textContent = shown;
         els.countdownNumber.classList.remove('tick');
         void els.countdownNumber.offsetWidth;
         els.countdownNumber.classList.add('tick');
-        beep(shown <= 3 ? 880 : 587.33, 180, 0.10);
+        beepCount(shown);
         els.countdownLabel.textContent = next.isNewYearNext
           ? t(next.label + ' の新年まで', 'New Year in ' + next.label)
           : t(next.label + ' の0時まで', 'Midnight in ' + next.label);
         els.countdownCities.innerHTML = cityCardsHtml(next, nowMs);
       }
     } else {
-      els.countdown.hidden = true;
+      els.countdown.classList.add('overlay-faded');
       lastCountdownShown = null;
     }
 
@@ -2003,7 +2243,7 @@ window.MG_RECORD_HOOKS = false;
     // frozen at 00:00:00) and hide it on a performance.now() deadline.
     if (celebrationGroup) {
       if (perfNow >= celebrationShownUntilPerf) {
-        els.celebration.hidden = true;
+        els.celebration.classList.add('overlay-faded');
         celebrationGroup = null;
       } else {
         var csec = Math.floor(nowMs / 1000);
@@ -2022,9 +2262,11 @@ window.MG_RECORD_HOOKS = false;
   // ---------- settings UI ----------
   function applySettings() {
     document.body.dataset.ui = settings.uiMode;
+    document.body.dataset.uiFade = settings.uiFade ? 'true' : 'false';
+    updateBgm();
     document.body.dataset.accent = settings.accent;
-    els.tzPanel.hidden = !settings.showList;
-    els.nextPanel.hidden = !settings.showNext;
+    els.tzPanel.classList.toggle('ui-faded', !settings.showList);
+    els.nextPanel.classList.toggle('ui-faded', !settings.showNext);
     if (els.nextToggle) {
       els.nextToggle.setAttribute('aria-pressed', String(settings.showNext));
       els.nextToggle.classList.toggle('off', !settings.showNext);
@@ -2048,6 +2290,7 @@ window.MG_RECORD_HOOKS = false;
       ['set-callout-grouping', 'calloutGrouping'],
       ['set-callout-placement', 'calloutPlacement'],
       ['set-language', 'language'],
+      ['set-beep-pattern', 'beepPattern'], ['set-chime-pattern', 'chimePattern'],
       ['set-resume-delay', 'resumeDelaySec', Number]
     ];
     map.forEach(function (entry) {
@@ -2057,13 +2300,16 @@ window.MG_RECORD_HOOKS = false;
       el.addEventListener('change', function () {
         settings[entry[1]] = entry[2] ? entry[2](el.value) : el.value;
         saveSettings(); applySettings();
+        if (entry[1] === 'beepPattern') { beepCount(5); setTimeout(function () { beepCount(3); }, 350); }
+        if (entry[1] === 'chimePattern') chime(false);
         if (entry[1] === 'syncIntervalSec') scheduleSync();
       });
     });
     var checks = [
       ['set-show-list', 'showList'], ['set-seconds', 'seconds'], ['set-hour12', 'hour12'],
       ['set-city-en', 'cityEn'], ['set-graticule', 'graticule'], ['set-terminator', 'terminator'],
-      ['set-auto-focus', 'autoFocus'], ['set-sound', 'sound'], ['set-callouts', 'callouts']
+      ['set-auto-focus', 'autoFocus'], ['set-sound', 'sound'], ['set-callouts', 'callouts'],
+      ['set-bgm', 'bgm'], ['set-intro', 'intro'], ['set-ui-fade', 'uiFade']
     ];
     checks.forEach(function (entry) {
       var el = $(entry[0]);
@@ -2072,7 +2318,8 @@ window.MG_RECORD_HOOKS = false;
       el.addEventListener('change', function () {
         settings[entry[1]] = el.checked;
         saveSettings(); applySettings();
-        if (entry[1] === 'sound' && el.checked) beep(880, 150, 0.1);
+        if (entry[1] === 'sound' && el.checked) beepCount(3);
+        if (entry[1] === 'bgm') updateBgm();
       });
     });
     var ranges = [
@@ -2094,7 +2341,10 @@ window.MG_RECORD_HOOKS = false;
   }
 
   function toggleSettings(force) {
-    els.settings.hidden = force != null ? !force : !els.settings.hidden;
+    var show = force != null ? force
+      : els.settings.classList.contains('ui-faded');
+    els.settings.hidden = false;
+    els.settings.classList.toggle('ui-faded', !show);
   }
   els.settingsButton.addEventListener('click', function () { toggleSettings(); });
   $('settings-close').addEventListener('click', function () { toggleSettings(false); });
@@ -2192,7 +2442,7 @@ window.MG_RECORD_HOOKS = false;
   // ---------- manual globe rotation / zoom ----------
   function resumeDeadline(fromPerf) {
     if (!settings.resumeDelaySec) return Infinity; // never auto-resume
-    return (fromPerf != null ? fromPerf : performance.now()) +
+    return (fromPerf != null ? fromPerf : perfNowMs()) +
       settings.resumeDelaySec * 1000;
   }
   var zoomSaveTimer = null;
@@ -2213,7 +2463,7 @@ window.MG_RECORD_HOOKS = false;
     manualFocusCenter = center || null;
     manualFocusUntil = settings.resumeDelaySec === 0
       ? Infinity
-      : performance.now() + Math.max(20000, settings.resumeDelaySec * 1000);
+      : perfNowMs() + Math.max(20000, settings.resumeDelaySec * 1000);
     manualUntilPerf = 0; // let the focus rotation run
     spinVelLon = 0; spinVelLat = 0;
     if (groupsCache && els.tzToast) {
@@ -2237,7 +2487,7 @@ window.MG_RECORD_HOOKS = false;
   function stepTimezone(dir) {
     if (!groupsCache || !groupsCache.length) return;
     var idx = 0;
-    if (manualFocusOffset != null && performance.now() < manualFocusUntil) {
+    if (manualFocusOffset != null && perfNowMs() < manualFocusUntil) {
       var found = groupsCache.findIndex(function (g) {
         return g.offsetMin === manualFocusOffset;
       });
@@ -2440,9 +2690,42 @@ window.MG_RECORD_HOOKS = false;
       focusOffset: function (offsetMin, seconds) {
         manualFocusOffset = offsetMin;
         manualFocusCenter = null;
-        manualFocusUntil = performance.now() + (seconds || 30) * 1000;
+        manualFocusUntil = perfNowMs() + (seconds || 30) * 1000;
       },
       clearCelebration: function () { clearFx(); },
+      replayIntro: function () {
+        introStartPerf = perfNowMs();
+        document.body.style.setProperty('--intro-opacity', '0');
+        updateIntro(introStartPerf);
+      },
+      // Deterministic frame stepping for smooth 30fps capture:
+      // beginStepping() freezes the performance clock, each step()
+      // advances it and renders exactly one frame.
+      beginStepping: function () {
+        var now = correctedNow();
+        recordPerf = performance.now();
+        clock.baseCorrected = now;
+        clock.basePerf = recordPerf;
+        lastFrame = recordPerf;
+      },
+      step: function (dtMs) {
+        if (recordPerf == null) this.beginStepping();
+        recordPerf += dtMs;
+        frame();
+      },
+      endStepping: function () {
+        var now = correctedNow();
+        recordPerf = null;
+        clock.baseCorrected = now;
+        clock.basePerf = performance.now();
+        lastFrame = clock.basePerf;
+        requestAnimationFrame(frame);
+      },
+      startAudio: function () { ensureAudio(); updateBgm(); },
+      audioStream: function () {
+        ensureAudio();
+        return recordStreamDest ? recordStreamDest.stream : null;
+      },
       state: function () {
         return { centerLon: centerLon, centerLat: centerLat,
                  displayNow: displayNow() };
@@ -2452,6 +2735,11 @@ window.MG_RECORD_HOOKS = false;
   bindSettings();
   setManualZoom(settings.zoomScale || 1);
   applySettings();
+  if (introWanted()) {
+    introStartPerf = perfNowMs();
+    document.body.style.setProperty('--intro-opacity', '0');
+    updateIntro(introStartPerf);
+  }
   renderSyncStatus();
   syncClock();
   scheduleSync();

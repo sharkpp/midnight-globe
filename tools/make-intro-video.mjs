@@ -5,7 +5,9 @@
 //      （通常ビルドではフックは無効で、公開版には含まれない）
 //   2. ヘッドレスChromeでアプリを開き、フックで表示時刻・回転・ズーム・
 //      設定を台本どおりに動かしながら CDP screencast で撮影
-//   3. キャプションをオーバーレイし、合成音声と一緒に ffmpeg で mp4 化
+//   3. 映像は仮想時計を1フレームずつ進める決定的ステップ撮影で
+//      滑らかな30fpsにし、音声は別パスで実時間再生してアプリ本物の
+//      音 (BGM・カウントダウン音・チャイム) を録音、ffmpeg で合成
 //
 // 使い方:
 //   npm i -D puppeteer-core   # 初回のみ (.npmrc で Takumi Guard 経由)
@@ -69,55 +71,6 @@ function findChrome() {
   throw new Error('Chrome が見つかりません。CHROME_PATH で指定してください');
 }
 
-// ---------- 音声合成 (環境音・ビープ・チャイム・花火) ----------
-function synthAudio(path) {
-  const sr = 44100, n = DURATION * sr;
-  const s = new Float64Array(n);
-  const tone = (start, dur, freq, vol, decay) => {
-    const s0 = Math.floor(start * sr);
-    for (let i = 0; i < dur * sr && s0 + i < n; i++) {
-      const t = i / sr;
-      s[s0 + i] += vol * Math.sin(2 * Math.PI * freq * t) * Math.exp(-decay * t);
-    }
-  };
-  for (const freq of [110, 164.81, 196, 261.63]) {
-    for (let i = 0; i < n; i++) {
-      const t = i / sr;
-      const env = 0.05 * (0.6 + 0.4 * Math.sin(2 * Math.PI * 0.05 * t + freq));
-      s[i] += env * Math.min(1, t / 2, (DURATION - t) / 2) *
-        Math.sin(2 * Math.PI * freq * t);
-    }
-  }
-  // カウントダウン (10〜16秒: 7..1 / 20〜22秒: 3..1) と 0時チャイム
-  for (let k = 0; k < 7; k++) tone(10 + k, 0.18, k >= 4 ? 880 : 587.33, 0.22, 8);
-  for (let k = 0; k < 3; k++) tone(20 + k, 0.18, 880, 0.22, 8);
-  for (const [f, d] of [[1318.5, 0], [1568, 0.12], [2093, 0.24]]) {
-    tone(17 + d, 1.6, f, 0.2, 2.2);
-    tone(23 + d, 1.8, f, 0.2, 2.0);
-  }
-  let seed = 3;
-  const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
-  for (let b = 0; b < 9; b++) {
-    const s0 = Math.floor((23.2 + b * 0.45) * sr);
-    for (let i = 0; i < 0.5 * sr && s0 + i < n; i++) {
-      s[s0 + i] += 0.1 * (rand() * 2 - 1) * Math.exp(-7 * (i / sr));
-    }
-  }
-  let peak = 0;
-  for (const v of s) peak = Math.max(peak, Math.abs(v));
-  const scale = 0.89 / peak;
-  const buf = Buffer.alloc(44 + n * 2);
-  buf.write('RIFF', 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write('WAVE', 8);
-  buf.write('fmt ', 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20);
-  buf.writeUInt16LE(1, 22); buf.writeUInt32LE(sr, 24);
-  buf.writeUInt32LE(sr * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34);
-  buf.write('data', 36); buf.writeUInt32LE(n * 2, 40);
-  for (let i = 0; i < n; i++) {
-    buf.writeInt16LE(Math.round(Math.max(-1, Math.min(1, s[i] * scale)) * 32767), 44 + i * 2);
-  }
-  writeFileSync(path, buf);
-}
-
 // ---------- 台本 ----------
 // 表示時刻はフックで固定するので、撮影日によらず同じ映像になる。
 const T = {
@@ -126,7 +79,7 @@ const T = {
   newYear: Date.UTC(2026, 11, 31, 14, 59, 57),      // 東京 12/31 23:59:57
 };
 const CAPTIONS = [
-  [0.4, 'MIDNIGHT GLOBE', '世界の0時カウントダウン'],
+  [2.6, 'MIDNIGHT GLOBE', '世界の0時カウントダウン'],
   [4.4, 'タイムゾーンごとの時刻を引出線で表示', '回転する地球と、約100都市・36の時間帯'],
   [10.4, '0時が近づくと、その地域へフォーカス', '10秒前から大きなカウントダウン'],
   [17.6, '普段の0時は静かに 00:00', ''],
@@ -151,7 +104,8 @@ async function main() {
   try {
     const browser = await puppeteer.launch({
       executablePath: chrome,
-      args: ['--no-sandbox', `--window-size=${W},${H}`],
+      args: ['--no-sandbox', `--window-size=${W},${H}`,
+        '--autoplay-policy=no-user-gesture-required'],
     });
     const page = await browser.newPage();
     await page.setViewport({ width: W, height: H, deviceScaleFactor: 1 });
@@ -174,109 +128,164 @@ async function main() {
     await page.waitForFunction(() => window.__mgRecord, { timeout: 10000 });
     await new Promise((r) => setTimeout(r, 1200)); // 同期表示を安定させる
 
-    await page.evaluate(() => {
-      const cap = document.createElement('div');
-      cap.id = 'intro-caption';
-      cap.style.cssText = [
-        'position:fixed', 'left:50%', 'bottom:34px', 'transform:translateX(-50%)',
-        'z-index:9999', 'text-align:center', 'pointer-events:none',
-        'background:rgba(2,12,26,.82)', 'border:1px solid rgba(56,189,248,.45)',
-        'border-radius:14px', 'padding:14px 34px', 'opacity:0',
-        'transition:opacity .5s ease', 'font-family:sans-serif',
-        'box-shadow:0 0 24px rgba(34,211,238,.25)',
-      ].join(';');
-      cap.innerHTML = '<div id="intro-cap-main" style="color:#e2f3ff;' +
-        'font-size:31px;white-space:nowrap;font-weight:700;letter-spacing:.04em"></div>' +
-        '<div id="intro-cap-sub" style="color:#7d9bb5;font-size:22px;' +
-        'margin-top:4px"></div>';
-      document.body.appendChild(cap);
-      window.__setCaption = (main, sub) => {
-        document.getElementById('intro-cap-main').textContent = main;
-        document.getElementById('intro-cap-sub').textContent = sub || '';
-        cap.style.opacity = main ? '1' : '0';
-      };
-    });
-
-    const hook = (fn, ...args) => page.evaluate(
-      (f, a) => window.__mgRecord[f](...a), fn, args);
-
-    // 初期状態: 通常時刻、ゆっくり回転
-    await hook('setTime', T.normal);
-    await hook('setCenter', -30, 16);
-    await hook('setSettings', { rotationSpeed: 9, sound: false, effects: 'max' });
-
-    const actions = [];
-    for (const [t, main, sub] of CAPTIONS) {
-      actions.push([t, () => page.evaluate(
-        (m, s) => window.__setCaption(m, s), main, sub)]);
-      actions.push([t + 3.6, () => page.evaluate((m) => {
-        if (document.getElementById('intro-cap-main').textContent === m) {
-          window.__setCaption('', '');
-        }
-      }, main)]);
-    }
-    actions.push([10.0, async () => {
-      await hook('setTime', T.tokyoMidnight);
-      await hook('setSettings', { rotationSpeed: 1.6 });
-    }]);
-    actions.push([19.6, async () => {
-      await hook('clearCelebration');
-      await hook('setTime', T.newYear);
-    }]);
-    actions.push([26.8, async () => {
-      await hook('clearCelebration');
-      await hook('setTime', T.normal);
-      await hook('setCenter', 100, 16);
-      await hook('setSettings', { rotationSpeed: 6 });
-      await page.evaluate(() => {
-        const b = document.getElementById('settings-button');
-        if (b) b.click();
+    const setupCaption = async (pg) => {
+      await pg.evaluate(() => {
+        const cap = document.createElement('div');
+        cap.id = 'intro-caption';
+        cap.style.cssText = [
+          'position:fixed', 'left:50%', 'bottom:34px', 'transform:translateX(-50%)',
+          'z-index:9999', 'text-align:center', 'pointer-events:none',
+          'background:rgba(2,12,26,.82)', 'border:1px solid rgba(56,189,248,.45)',
+          'border-radius:14px', 'padding:14px 34px', 'opacity:0',
+          'font-family:sans-serif',
+          'box-shadow:0 0 24px rgba(34,211,238,.25)',
+        ].join(';');
+        cap.innerHTML = '<div id="intro-cap-main" style="color:#e2f3ff;' +
+          'font-size:31px;white-space:nowrap;font-weight:700;letter-spacing:.04em"></div>' +
+          '<div id="intro-cap-sub" style="color:#7d9bb5;font-size:20px;' +
+          'white-space:nowrap;margin-top:4px"></div>';
+        document.body.appendChild(cap);
+        window.__setCaption = (main, sub, alpha) => {
+          document.getElementById('intro-cap-main').textContent = main;
+          document.getElementById('intro-cap-sub').textContent = sub || '';
+          cap.style.opacity = String(alpha);
+        };
       });
-    }]);
-    actions.sort((a, b) => a[0] - b[0]);
+    };
+    const hookOf = (pg) => (fn, ...args) => pg.evaluate(
+      (f, a) => window.__mgRecord[f](...a), fn, args);
+    const captionAt = (t) => {
+      for (const [start, main, sub] of CAPTIONS) {
+        const end = start + 3.6;
+        if (t >= start && t <= end) {
+          const alpha = Math.min(1, (t - start) / 0.4, (end - t) / 0.4);
+          return [main, sub, Math.max(0, alpha)];
+        }
+      }
+      return ['', '', 0];
+    };
+    const sceneActions = (pg) => {
+      const hook = hookOf(pg);
+      return [
+        [10.0, async () => {
+          await hook('setTime', T.tokyoMidnight);
+          await hook('setSettings', { rotationSpeed: 1.6 });
+        }],
+        [19.6, async () => {
+          await hook('clearCelebration');
+          await hook('setTime', T.newYear);
+        }],
+        [26.8, async () => {
+          await hook('clearCelebration');
+          await hook('setTime', T.normal);
+          await hook('setCenter', 100, 16);
+          await hook('setSettings', { rotationSpeed: 6 });
+          await pg.evaluate(() => {
+            const b = document.getElementById('settings-button');
+            if (b) b.click();
+          });
+        }],
+      ];
+    };
+    const initialState = async (pg) => {
+      const hook = hookOf(pg);
+      await hook('setTime', T.normal);
+      await hook('setCenter', -30, 16);
+      // 音・BGM・演出最大はアプリのデフォルトのまま使う
+      await hook('setSettings', { rotationSpeed: 9 });
+    };
 
-    // 撮影開始
-    const client = await page.createCDPSession();
-    const frames = [];
-    client.on('Page.screencastFrame', (ev) => {
-      frames.push({ ts: ev.metadata.timestamp, data: ev.data });
-      client.send('Page.screencastFrameAck', { sessionId: ev.sessionId })
-        .catch(() => {});
+    // ---- Pass 1: 映像 (仮想時計ステップ撮影で滑らかな30fps) ----
+    await setupCaption(page);
+    await initialState(page);
+    const hook = hookOf(page);
+    await hook('replayIntro');
+    await hook('beginStepping');
+    const actions = sceneActions(page);
+    let actionIdx = 0;
+    const totalFrames = DURATION * FPS;
+    for (let i = 0; i < totalFrames; i++) {
+      const t = i / FPS;
+      while (actionIdx < actions.length && actions[actionIdx][0] <= t) {
+        await actions[actionIdx][1]();
+        actionIdx++;
+      }
+      const [main, sub, alpha] = captionAt(t);
+      await page.evaluate(([m, s, a, dt]) => {
+        window.__setCaption(m, s, a);
+        window.__mgRecord.step(dt);
+      }, [main, sub, alpha, 1000 / FPS]);
+      await page.screenshot({
+        path: join(tmp, `f${String(i).padStart(5, '0')}.jpg`),
+        type: 'jpeg', quality: 90,
+      });
+      if (i % (FPS * 5) === 0) console.log(`video frame ${i}/${totalFrames}`);
+    }
+    await hook('endStepping');
+    await page.close();
+    console.log(`captured ${totalFrames} frames at ${FPS}fps`);
+
+    // ---- Pass 2: 音声 (実時間再生でアプリ本物の音を録音) ----
+    const audioPage = await browser.newPage();
+    await audioPage.setViewport({ width: W, height: H, deviceScaleFactor: 1 });
+    await audioPage.setRequestInterception(true);
+    audioPage.on('request', (req) => {
+      if (req.url().includes('timeapi.io')) {
+        req.respond({
+          status: 200, contentType: 'application/json',
+          headers: { 'Access-Control-Allow-Origin': '*' },
+          body: JSON.stringify({ dateTime: new Date().toISOString().slice(0, 23) }),
+        }).catch(() => {});
+      } else {
+        req.continue().catch(() => {});
+      }
     });
-    await client.send('Page.startScreencast', {
-      format: 'jpeg', quality: 90, maxWidth: W, maxHeight: H, everyNthFrame: 1,
+    await audioPage.goto(pathToFileURL(join(root, 'index.html')).href,
+      { waitUntil: 'load', timeout: 30000 });
+    await audioPage.waitForFunction(() => window.__mgRecord, { timeout: 10000 });
+    await initialState(audioPage);
+    await audioPage.evaluate(() => {
+      window.__mgRecord.startAudio();
+      const stream = window.__mgRecord.audioStream();
+      window.__recChunks = [];
+      window.__recorder = new MediaRecorder(stream);
+      window.__recorder.ondataavailable = (e) => window.__recChunks.push(e.data);
+      window.__recorder.start(250);
     });
+    const audioActions = sceneActions(audioPage);
     const t0 = Date.now();
-    for (const [t, fn] of actions) {
+    for (const [t, fn] of audioActions) {
       const wait = t0 + t * 1000 - Date.now();
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-      await fn().catch((e) => console.error('action failed', t, e.message));
+      await fn().catch((e) => console.error('audio action failed', t, e.message));
     }
     const remain = t0 + DURATION * 1000 - Date.now();
     if (remain > 0) await new Promise((r) => setTimeout(r, remain));
-    await client.send('Page.stopScreencast').catch(() => {});
+    const audioB64 = await audioPage.evaluate(async () => {
+      const done = new Promise((resolve) => {
+        window.__recorder.onstop = resolve;
+      });
+      window.__recorder.stop();
+      await done;
+      const blob = new Blob(window.__recChunks, { type: 'audio/webm' });
+      const buf = await blob.arrayBuffer();
+      let bin = '';
+      const bytes = new Uint8Array(buf);
+      for (let i = 0; i < bytes.length; i += 8192) {
+        bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+      }
+      return btoa(bin);
+    });
+    writeFileSync(join(tmp, 'audio.webm'), Buffer.from(audioB64, 'base64'));
     await browser.close();
-    console.log(`captured ${frames.length} frames`);
-    if (frames.length < FPS * 10) throw new Error('フレームが少なすぎます');
+    console.log('recorded app audio');
 
     // フレーム列 + 音声 → mp4
-    const list = [];
-    frames.forEach((f, i) => {
-      const name = `f${String(i).padStart(5, '0')}.jpg`;
-      writeFileSync(join(tmp, name), Buffer.from(f.data, 'base64'));
-      const dur = i + 1 < frames.length
-        ? Math.max(1 / FPS, frames[i + 1].ts - f.ts) : 1 / FPS;
-      list.push(`file '${name}'\nduration ${dur.toFixed(4)}`);
-    });
-    list.push(`file 'f${String(frames.length - 1).padStart(5, '0')}.jpg'`);
-    writeFileSync(join(tmp, 'frames.txt'), list.join('\n'));
-    synthAudio(join(tmp, 'audio.wav'));
     await new Promise((resolve, reject) => {
       const ff = spawn('ffmpeg', [
         '-y', '-v', 'error',
-        '-f', 'concat', '-safe', '0', '-i', join(tmp, 'frames.txt'),
-        '-i', join(tmp, 'audio.wav'),
-        '-vf', `fps=${FPS},scale=${W}:${H}`,
+        '-framerate', String(FPS), '-i', join(tmp, 'f%05d.jpg'),
+        '-i', join(tmp, 'audio.webm'),
         '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '19',
         '-preset', 'medium', '-c:a', 'aac', '-b:a', '128k',
         '-t', String(DURATION), '-movflags', '+faststart', out,
