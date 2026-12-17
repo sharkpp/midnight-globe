@@ -1175,6 +1175,7 @@ window.MG_RECORD_HOOKS = false;
   }
 
   function syncClock() {
+    if (recordPerf != null) return Promise.resolve(false); // recording
     if (clock.syncing) return Promise.resolve(false);
     clock.syncing = true;
     var chain = Promise.reject(new Error('start'));
@@ -1784,11 +1785,14 @@ window.MG_RECORD_HOOKS = false;
     els.celebration.classList.add('overlay-faded');
   }
 
+  var FIREWORK_COLORS = [
+    [251, 191, 36], [34, 211, 238], [240, 171, 252], [255, 255, 255],
+    [248, 113, 113], [74, 222, 128], [147, 197, 253], [253, 224, 71]
+  ];
   function launchFirework(big) {
-    var rgb = celebrationNewYear && Math.random() < 0.6
-      ? [251, 191, 36]
+    var rgb = celebrationNewYear
+      ? FIREWORK_COLORS[Math.floor(Math.random() * FIREWORK_COLORS.length)]
       : (ACCENT_RGB[settings.accent] || ACCENT_RGB.cyan);
-    if (Math.random() < 0.3) rgb = [255, 255, 255];
     rockets.push({
       x: view.w * (0.15 + Math.random() * 0.7),
       y: view.h + 10,
@@ -1798,16 +1802,42 @@ window.MG_RECORD_HOOKS = false;
     });
   }
   function explode(rocket) {
-    var count = (rocket.big ? 150 : 85) * (settings.effects === 'max' ? 1.5 : settings.effects === 'low' ? 0.55 : 1);
+    var max = settings.effects === 'max';
+    var count = Math.round((rocket.big ? 170 : 95) *
+      (max ? 2.6 : settings.effects === 'low' ? 0.55 : 1.2));
+    // Burst shapes: sphere, ring (uniform speed), willow (slow fall)
+    var shape = Math.random();
+    var ring = shape < 0.3, willow = !ring && shape < 0.55;
+    var rgb2 = FIREWORK_COLORS[Math.floor(Math.random() * FIREWORK_COLORS.length)];
     for (var i = 0; i < count; i++) {
-      var angle = Math.random() * Math.PI * 2;
-      var speed = Math.pow(Math.random(), 0.5) * (rocket.big ? 7.5 : 5.2);
+      var angle = ring ? (i / count) * Math.PI * 2
+        : Math.random() * Math.PI * 2;
+      var baseSpeed = rocket.big ? 8.5 : 6.0;
+      var speed = ring ? baseSpeed * (0.92 + Math.random() * 0.12)
+        : Math.pow(Math.random(), 0.5) * baseSpeed;
       particles.push({
-        x: rocket.x, y: rocket.y,
+        x: rocket.x, y: rocket.y, px: rocket.x, py: rocket.y,
         vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
-        life: 1, decay: 0.006 + Math.random() * 0.011,
-        rgb: rocket.rgb, size: 1.4 + Math.random() * 2.2
+        life: 1,
+        decay: willow ? 0.0035 + Math.random() * 0.004
+          : 0.005 + Math.random() * 0.009,
+        gravity: willow ? 0.022 : 0.045,
+        rgb: max && Math.random() < 0.35 ? rgb2 : rocket.rgb,
+        size: (1.6 + Math.random() * 2.6) * (max ? 1.35 : 1)
       });
+    }
+    if (max) {
+      // secondary inner burst in a contrasting color
+      for (var j = 0; j < 60; j++) {
+        var a2 = Math.random() * Math.PI * 2;
+        var s2 = Math.pow(Math.random(), 0.5) * 3.6;
+        particles.push({
+          x: rocket.x, y: rocket.y, px: rocket.x, py: rocket.y,
+          vx: Math.cos(a2) * s2, vy: Math.sin(a2) * s2,
+          life: 1, decay: 0.008 + Math.random() * 0.008, gravity: 0.04,
+          rgb: [255, 255, 255], size: 1.8 + Math.random() * 1.6
+        });
+      }
     }
   }
   function drawFx(nowMs, perfNow) {
@@ -1818,9 +1848,12 @@ window.MG_RECORD_HOOKS = false;
     });
     if (celebrationNewYear && perfNow < celebrationUntilPerf) {
       var rate = celebrationNewYear ? 0.30 : 0.16;
-      if (settings.effects === 'max') rate *= 1.8;
+      if (settings.effects === 'max') rate *= 3.2;
       if (settings.effects === 'low') rate *= 0.45;
       if (Math.random() < rate) launchFirework(celebrationNewYear);
+      if (settings.effects === 'max' && Math.random() < 0.35) {
+        launchFirework(true);
+      }
     }
     rockets = rockets.filter(function (rk) {
       rk.y += rk.vy; rk.vy += 0.06;
@@ -1830,25 +1863,33 @@ window.MG_RECORD_HOOKS = false;
       return true;
     });
     particles = particles.filter(function (pt) {
+      pt.px = pt.x; pt.py = pt.y;
       pt.x += pt.vx; pt.y += pt.vy;
-      pt.vx *= 0.985; pt.vy = pt.vy * 0.985 + 0.045;
+      pt.vx *= 0.985; pt.vy = pt.vy * 0.985 + (pt.gravity || 0.045);
       pt.life -= pt.decay;
       if (pt.life <= 0) return false;
+      // trail line + glowing head
+      ftx.strokeStyle = rgba(pt.rgb, Math.max(0, pt.life) * 0.55);
+      ftx.lineWidth = Math.max(0.6, pt.size * pt.life * 0.7);
+      ftx.beginPath(); ftx.moveTo(pt.px, pt.py); ftx.lineTo(pt.x, pt.y); ftx.stroke();
       ftx.fillStyle = rgba(pt.rgb, Math.max(0, pt.life));
-      ftx.shadowColor = rgba(pt.rgb, 0.9); ftx.shadowBlur = 8;
+      ftx.shadowColor = rgba(pt.rgb, 0.9); ftx.shadowBlur = 10;
       ftx.beginPath(); ftx.arc(pt.x, pt.y, pt.size * pt.life + 0.4, 0, Math.PI * 2); ftx.fill();
       ftx.shadowBlur = 0;
       return true;
     });
     // confetti for new year
-    if (celebrationNewYear && perfNow < celebrationUntilPerf && Math.random() < 0.5) {
+    var confettiN = settings.effects === 'max' ? 3 : 1;
+    for (var ci = 0; ci < confettiN; ci++) {
+    if (celebrationNewYear && perfNow < celebrationUntilPerf && Math.random() < 0.6) {
       particles.push({
         x: Math.random() * view.w, y: -8,
         vx: (Math.random() - 0.5) * 1.6, vy: 1.6 + Math.random() * 2.2,
         life: 1, decay: 0.0028,
         rgb: [[251,191,36],[34,211,238],[240,171,252],[255,255,255]][Math.floor(Math.random() * 4)],
-        size: 2.6
+        size: 2.6, gravity: 0.01
       });
+    }
     }
   }
 
@@ -2112,7 +2153,7 @@ window.MG_RECORD_HOOKS = false;
     els.celebration.classList.remove('overlay-faded');
     els.celebration.className = celebrationNewYear ? 'new-year' : '';
     els.celebrationTitle.textContent = celebrationNewYear ? 'HAPPY NEW YEAR' : '00:00';
-    var year = group.cities[0].parts.year;
+    var year = TC.zonedParts(group.cities[0].tz, nowMs).year; // fresh, cache may be Dec 31
     els.celebrationSub.textContent = celebrationNewYear
       ? t(year + '年 — ' + group.label + ' の地域が新年を迎えました',
           year + ' — ' + group.label + ' has entered the New Year')
@@ -2126,8 +2167,12 @@ window.MG_RECORD_HOOKS = false;
         els.flash.style.transition = 'opacity 900ms ease-out';
         els.flash.style.opacity = '0';
       });
-      for (var i = 0; i < 7; i++) {
-        pendingFireworks.push({ at: perfNowMs() + i * 220, big: true });
+      var volley = settings.effects === 'max' ? 16 : 7;
+      for (var i = 0; i < volley; i++) {
+        pendingFireworks.push({
+          at: perfNowMs() + i * (settings.effects === 'max' ? 130 : 220),
+          big: true
+        });
       }
     }
     chime(celebrationNewYear);
@@ -2174,7 +2219,10 @@ window.MG_RECORD_HOOKS = false;
           celebratedKeys[key] = true;
           // groupCities at the crossing already shows the new date; the
           // new-year flag for the celebration is "today is Jan 1 locally".
-          var p = same.cities[0].parts;
+          // Fresh parts: the cached ones can still show Dec 31 23:59:59
+          // for up to 200ms after the crossing, which turned the New
+          // Year celebration into an ordinary one (no fireworks).
+          var p = TC.zonedParts(same.cities[0].tz, nowMs);
           startCelebration(Object.assign({}, same, {
             isNewYearNext: p.month === 1 && p.day === 1
           }), nowMs);
