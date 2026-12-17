@@ -10,6 +10,17 @@
 </style>
 </head>
 <body data-ui="full" data-accent="cyan">
+<script>
+// Apply saved panel visibility before first paint so hidden panels
+// do not flash on reload.
+try {
+  var mgSaved = JSON.parse(localStorage.getItem('midnight-globe-settings-v1') || '{}');
+  if (mgSaved.showNext === false) document.documentElement.dataset.hideNext = '1';
+  if (mgSaved.showList === false) document.documentElement.dataset.hideList = '1';
+  if (mgSaved.uiMode) document.body.dataset.ui = mgSaved.uiMode;
+  if (mgSaved.accent) document.body.dataset.accent = mgSaved.accent;
+} catch (e) {}
+</script>
 <canvas id="globe" aria-label="回転する地球"></canvas>
 <canvas id="fx" aria-hidden="true"></canvas>
 <div id="vignette" aria-hidden="true"></div>
@@ -72,16 +83,30 @@
   <button id="demo-exit" type="button">解除</button>
 </div>
 
-<div id="zoom-controls" aria-label="地球の拡大縮小">
-  <button id="zoom-in" type="button" aria-label="拡大" title="拡大 (+)">＋</button>
-  <div id="zoom-value">100%</div>
-  <button id="zoom-out" type="button" aria-label="縮小" title="縮小 (-)">−</button>
-  <button id="zoom-reset" type="button" aria-label="縮尺をリセット" title="縮尺リセット (0)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 21l-6 -6"/><path d="M3.268 12.043a7.017 7.017 0 0 0 6.634 4.957a7.012 7.012 0 0 0 7.043 -6.131a7 7 0 0 0 -5.314 -7.672a7.021 7.021 0 0 0 -8.241 4.403"/><path d="M3 4v4h4"/></svg></button>
-  <button id="next-toggle" type="button" aria-pressed="true" title="NEXT MIDNIGHT表示切替 (N)">0:00</button>
-  <button id="fullscreen-toggle" type="button" aria-label="全画面表示切替" title="全画面表示切替 (F)">⛶</button>
-  <div class="tz-nav">
-    <button id="tz-prev" type="button" aria-label="前のタイムゾーンへ" title="前のタイムゾーンへ (←)">◀</button>
-    <button id="tz-next" type="button" aria-label="次のタイムゾーンへ" title="次のタイムゾーンへ (→)">▶</button>
+<div id="zoom-controls" aria-label="ツール">
+  <div class="tool-group">
+    <div class="tool-caption">拡大</div>
+    <div class="tool-buttons">
+      <button id="zoom-in" type="button" aria-label="拡大" title="拡大 (+)">＋</button>
+      <div id="zoom-value">100%</div>
+      <button id="zoom-out" type="button" aria-label="縮小" title="縮小 (-)">−</button>
+      <button id="zoom-reset" type="button" aria-label="縮尺をリセット" title="縮尺リセット (0)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 21l-6 -6"/><path d="M3.268 12.043a7.017 7.017 0 0 0 6.634 4.957a7.012 7.012 0 0 0 7.043 -6.131a7 7 0 0 0 -5.314 -7.672a7.021 7.021 0 0 0 -8.241 4.403"/><path d="M3 4v4h4"/></svg></button>
+      <button id="fullscreen-toggle" type="button" aria-label="全画面表示切替" title="全画面表示切替 (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8v-2a2 2 0 0 1 2 -2h2"/><path d="M4 16v2a2 2 0 0 0 2 2h2"/><path d="M16 4h2a2 2 0 0 1 2 2v2"/><path d="M16 20h2a2 2 0 0 0 2 -2v-2"/></svg></button>
+    </div>
+  </div>
+  <div class="tool-group">
+    <div class="tool-caption">表示</div>
+    <div class="tool-buttons">
+      <button id="next-toggle" type="button" aria-pressed="true" title="NEXT MIDNIGHT表示切替 (N)">0:00</button>
+      <button id="list-toggle" type="button" aria-pressed="true" aria-label="TIME ZONES表示切替" title="TIME ZONES表示切替"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l11 0"/><path d="M9 12l11 0"/><path d="M9 18l11 0"/><path d="M5 6l0 .01"/><path d="M5 12l0 .01"/><path d="M5 18l0 .01"/></svg></button>
+    </div>
+  </div>
+  <div class="tool-group">
+    <div class="tool-caption">移動</div>
+    <div class="tool-buttons tz-nav">
+      <button id="tz-prev" type="button" aria-label="前のタイムゾーンへ" title="前のタイムゾーンへ (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6 -6l6 6"/></svg></button>
+      <button id="tz-next" type="button" aria-label="次のタイムゾーンへ" title="次のタイムゾーンへ (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg></button>
+    </div>
   </div>
 </div>
 

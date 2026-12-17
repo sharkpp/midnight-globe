@@ -745,6 +745,101 @@
     gtx.font = smallScreen
       ? '600 11px ui-monospace, Consolas, monospace'
       : '600 12.5px ui-monospace, Consolas, monospace';
+    items.forEach(function (it) {
+      var g = it.group;
+      var local = new Date(nowMs + g.offsetMin * 60000);
+      var time = TC.formatClock({
+        hour: local.getUTCHours(), minute: local.getUTCMinutes(),
+        second: local.getUTCSeconds()
+      }, { seconds: settings.seconds, hour12: settings.hour12 });
+      if (it.city) {
+        it.line1 = cityName(it.city) + '  ' + time;
+        it.line2 = g.label + ' / ' + it.city.tz;
+      } else {
+        it.line1 = g.label + '  ' + time;
+        it.line2 = cityJoin(g.cities.slice(0, 3).map(cityName)) +
+          (g.cities.length > 3 ? ' +' + (g.cities.length - 3) : '');
+      }
+      it.w = Math.max(gtx.measureText(it.line1).width,
+        gtx.measureText(it.line2).width) + 20;
+      it.h = smallScreen ? 31 : separate ? 34 : 38;
+      if (overlay) { it.x = it.anchor.x; it.y = it.anchor.y; }
+    });
+
+    function drawSkippedDots(list) {
+      list.forEach(function (it) {
+        if (!it.skipped) return;
+        gtx.beginPath();
+        gtx.arc(it.anchor.x, it.anchor.y, 2, 0, Math.PI * 2);
+        gtx.fillStyle = rgba(rgb, 0.55);
+        gtx.fill();
+      });
+    }
+
+    if (overlay) {
+      var accepted = [];
+      items.sort(function (a, b) {
+        return (b.hot - a.hot) || (b.anchor.depth - a.anchor.depth);
+      }).forEach(function (it) {
+        it.bx = Math.max(8, Math.min(view.w - it.w - 8, it.x - it.w / 2));
+        it.by = Math.max(8, Math.min(view.h - it.h - 8, it.y - it.h / 2));
+        var clash = accepted.some(function (a) {
+          return it.bx < a.bx + a.w + 4 && a.bx < it.bx + it.w + 4 &&
+            it.by < a.by + a.h + 4 && a.by < it.by + it.h + 4;
+        });
+        if (clash && !it.hot) { it.skipped = true; return; }
+        accepted.push(it);
+      });
+      drawSkippedDots(items);
+      items = accepted;
+    } else if (separate) {
+      var accepted2 = [];
+      items.sort(function (a, b) {
+        return (b.hot - a.hot) || (b.anchor.depth - a.anchor.depth);
+      }).forEach(function (it) {
+        it.y = Math.max(topLimit, Math.min(bottomLimit, it.y));
+        var side = it.x < view.cx ? -1 : 1;
+        var clash = accepted2.some(function (a) {
+          return (a.x < view.cx ? -1 : 1) === side &&
+            Math.abs(a.y - it.y) < minGap;
+        });
+        if (clash && !it.hot) { it.skipped = true; return; }
+        accepted2.push(it);
+      });
+      drawSkippedDots(items);
+      items = accepted2;
+    } else {
+      [-1, 1].forEach(function (side) {
+        var sideItems = items.filter(function (it) {
+          return (it.x < view.cx ? -1 : 1) === side;
+        }).sort(function (a, b) { return a.y - b.y; });
+        for (var i = 1; i < sideItems.length; i++) {
+          if (sideItems[i].y - sideItems[i - 1].y < minGap) {
+            sideItems[i].y = sideItems[i - 1].y + minGap;
+          }
+        }
+        var overflow = sideItems.length
+          ? sideItems[sideItems.length - 1].y - bottomLimit : 0;
+        if (overflow > 0) sideItems.forEach(function (it) { it.y -= overflow; });
+        sideItems.forEach(function (it) { it.y = Math.max(topLimit, it.y); });
+      });
+      var accepted3 = [];
+      items.slice().sort(function (a, b) {
+        return (b.hot - a.hot) || (b.anchor.depth - a.anchor.depth);
+      }).forEach(function (it) {
+        it.bx = Math.max(8, Math.min(view.w - it.w - 8, it.x - it.w / 2));
+        it.by = it.y - it.h / 2;
+        var clash = accepted3.some(function (a) {
+          return it.bx < a.bx + a.w + 3 && a.bx < it.bx + it.w + 3 &&
+            it.by < a.by + a.h + 3 && a.by < it.by + it.h + 3;
+        });
+        if (clash && !it.hot) { it.skipped = true; return; }
+        accepted3.push(it);
+      });
+      drawSkippedDots(items);
+      items = accepted3;
+    }
+
     // Per-label fade: labels fade in when they appear and fade out
     // (from their last position) when decluttering/rotation drops
     // them, instead of popping. ~0.65s each way when UI fade is on.
@@ -1432,6 +1527,14 @@
     document.body.dataset.accent = settings.accent;
     els.tzPanel.classList.toggle('ui-faded', !settings.showList);
     els.nextPanel.classList.toggle('ui-faded', !settings.showNext);
+    // pre-paint hiding (reload flash prevention) hands over to classes
+    delete document.documentElement.dataset.hideNext;
+    delete document.documentElement.dataset.hideList;
+    var listToggle = $('list-toggle');
+    if (listToggle) {
+      listToggle.setAttribute('aria-pressed', String(settings.showList));
+      listToggle.classList.toggle('off', !settings.showList);
+    }
     if (els.nextToggle) {
       els.nextToggle.setAttribute('aria-pressed', String(settings.showNext));
       els.nextToggle.classList.toggle('off', !settings.showNext);
@@ -1614,6 +1717,8 @@
   function setManualZoom(z) {
     manualZoom = Math.max(0.5, Math.min(2.6, z));
     if (els.zoomValue) els.zoomValue.textContent = Math.round(manualZoom * 100) + '%';
+    var resetBtn = $('zoom-reset');
+    if (resetBtn) resetBtn.disabled = Math.abs(manualZoom - 1) < 0.001;
     var slider = $('set-zoom');
     if (slider) slider.value = Math.round(manualZoom * 100);
     settings.zoomScale = manualZoom;
@@ -1786,7 +1891,7 @@
     else document.documentElement.requestFullscreen().catch(function () {});
   });
   document.addEventListener('fullscreenchange', function () {
-    $('fullscreen-toggle').textContent = document.fullscreenElement ? '🗗' : '⛶';
+    $('fullscreen-toggle').classList.toggle('off', !!document.fullscreenElement);
   });
   $('tz-prev').addEventListener('click', function () { stepTimezone(-1); });
   $('tz-next').addEventListener('click', function () { stepTimezone(1); });
@@ -1801,6 +1906,10 @@
   els.nextToggle.addEventListener('click', function () {
     settings.showNext = !settings.showNext;
     saveSettings(); applySettings();
+  });
+  $('list-toggle').addEventListener('click', function () {
+    settings.showList = !settings.showList;
+    saveSettings(); applySettings(); bindSettings();
   });
   $('set-zoom').addEventListener('input', function (ev) {
     setManualZoom(Number(ev.target.value) / 100);
@@ -1902,7 +2011,12 @@
       state: function () {
         return { centerLon: centerLon, centerLat: centerLat,
                  displayNow: displayNow(), particles: particles.length,
-                 fxQuality: fxQuality };
+                 fxQuality: fxQuality,
+                 labels: Object.keys(labelFades).map(function (k) {
+                   var e = labelFades[k];
+                   return { k: k, a: e.alpha, bx: e.snap && e.snap.bx,
+                            by: e.snap && e.snap.by, w: e.snap && e.snap.w };
+                 }) };
       }
     };
   }
