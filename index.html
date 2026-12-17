@@ -981,7 +981,13 @@ window.MG_RECORD_HOOKS = false;
   if (['ja', 'en'].indexOf(params.get('lang')) >= 0) settings.language = params.get('lang');
 
   function saveSettings() {
-    try { localStorage.setItem('midnight-globe-settings-v1', JSON.stringify(settings)); } catch (e) {}
+    // Keep _defaultsV2 in every save: without it the one-time migration
+    // above would run again on the next load and force sound on / max
+    // effects back over the user's later choices.
+    try {
+      localStorage.setItem('midnight-globe-settings-v1',
+        JSON.stringify(Object.assign({}, settings, { _defaultsV2: true })));
+    } catch (e) {}
   }
 
   // ---------- i18n (ja / en) ----------
