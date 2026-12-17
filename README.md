@@ -21,17 +21,21 @@
 
 ## 紹介動画
 
-[media/midnight-globe-intro.mp4](media/midnight-globe-intro.mp4)（28秒、音声付き）
+[media/midnight-globe-intro.mp4](media/midnight-globe-intro.mp4)（31秒、音声付き）
 
-動画はプログラムで生成しています。再生成は:
+動画は本物のアプリ画面を撮影して生成しています。再生成は:
 
 ```sh
-python3 tools/make-intro-video.py
+npm i -D puppeteer-core   # 初回のみ (.npmrc で Takumi Guard 経由)
+node tools/make-intro-video.mjs
 ```
 
-地球のドット描画はアプリ本体と同じ陸地データを使い、全フレームを
-Pillow で描画して ffmpeg でエンコードします（音声も合成）。
-必要なもの: Python 3 + Pillow、ffmpeg、日本語フォント（Noto Sans CJK）。
+`MG_RECORD=1` でビルドすると録画用フック（`window.__mgRecord`:
+表示時刻・地球の向き・ズーム・設定・フォーカスの制御）が有効になり、
+生成プログラムがヘッドレスChromeでアプリを台本どおりに動かしながら
+撮影します（通常ビルドではフックは無効で、公開版には含まれません）。
+キャプションと音声（環境音・ビープ・チャイム・花火）も合成します。
+必要なもの: Node.js、Chrome（`CHROME_PATH` で指定可）、ffmpeg。
 
 ## 機能
 

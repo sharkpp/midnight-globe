@@ -163,7 +163,8 @@
     return clock.baseCorrected + (performance.now() - clock.basePerf);
   }
   var demoShiftMs = 0;
-  function displayNow() { return correctedNow() + demoShiftMs; }
+  var recordShiftMs = 0; // intro-video recording only (MG_RECORD builds)
+  function displayNow() { return correctedNow() + demoShiftMs + recordShiftMs; }
 
   var SYNC_SOURCES = [
     {
@@ -1515,6 +1516,41 @@
       link.href = base + 'versions.html';
     }
   })();
+  // Recording hooks for the intro video (tools/make-intro-video.mjs).
+  // Only present in builds made with MG_RECORD=1; normal builds have
+  // window.MG_RECORD_HOOKS === false and expose nothing.
+  if (window.MG_RECORD_HOOKS) {
+    window.__mgRecord = {
+      // Jump the displayed time (the real corrected clock keeps running
+      // underneath; this only shifts what is shown, like demo mode).
+      setTime: function (ms) {
+        recordShiftMs = ms - correctedNow() - demoShiftMs;
+        prevNext = null;
+        celebratedKeys = {};
+        groupsCache = null;
+      },
+      setCenter: function (lon, lat) {
+        centerLon = lon;
+        if (lat != null) centerLat = lat;
+      },
+      setZoom: function (z) { setManualZoom(z); },
+      // Merge settings without persisting them to localStorage.
+      setSettings: function (partial) {
+        Object.assign(settings, partial);
+        applySettings();
+      },
+      focusOffset: function (offsetMin, seconds) {
+        manualFocusOffset = offsetMin;
+        manualFocusCenter = null;
+        manualFocusUntil = performance.now() + (seconds || 30) * 1000;
+      },
+      clearCelebration: function () { clearFx(); },
+      state: function () {
+        return { centerLon: centerLon, centerLat: centerLat,
+                 displayNow: displayNow() };
+      }
+    };
+  }
   bindSettings();
   setManualZoom(settings.zoomScale || 1);
   applySettings();
