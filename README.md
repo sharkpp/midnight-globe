@@ -19,6 +19,20 @@
 `index.html` をブラウザで開くだけでも動きます（単一ファイル、ビルド不要、
 外部依存は時刻補正APIのみ）。
 
+## 紹介動画
+
+[media/midnight-globe-intro.mp4](media/midnight-globe-intro.mp4)（28秒、音声付き）
+
+動画はプログラムで生成しています。再生成は:
+
+```sh
+python3 tools/make-intro-video.py
+```
+
+地球のドット描画はアプリ本体と同じ陸地データを使い、全フレームを
+Pillow で描画して ffmpeg でエンコードします（音声も合成）。
+必要なもの: Python 3 + Pillow、ffmpeg、日本語フォント（Noto Sans CJK）。
+
 ## 機能
 
 - **地球表示**: ドットマトリクス風の地球がゆっくり回転。緯度経度線、
