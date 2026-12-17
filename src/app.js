@@ -347,7 +347,14 @@
       var lat = g.latTop - r * g.step;
       for (var c = 0; c < g.cols; c++) {
         if (bin.charCodeAt(c >> 3) & (1 << (c % 8))) {
-          landDots.push({ lat: lat, lon: -180 + c * g.step });
+          var lonDeg = -180 + c * g.step;
+          landDots.push({
+            lat: lat, lon: lonDeg,
+            sinLat: Math.sin(lat * Math.PI / 180),
+            cosLat: Math.cos(lat * Math.PI / 180),
+            sinLon: Math.sin(lonDeg * Math.PI / 180),
+            cosLon: Math.cos(lonDeg * Math.PI / 180)
+          });
         }
       }
     });
@@ -475,48 +482,83 @@
     }
     gtx.globalAlpha = 1;
 
-    // atmosphere + ocean disc
-    var glow = gtx.createRadialGradient(view.cx, view.cy, r * 0.92, view.cx, view.cy, r * 1.22);
-    glow.addColorStop(0, rgba(rgb, 0.20));
-    glow.addColorStop(0.55, rgba(rgb, 0.07));
-    glow.addColorStop(1, rgba(rgb, 0));
-    gtx.fillStyle = glow;
+    // atmosphere + ocean disc (gradients cached: recreating them and
+    // repainting big discs every frame is a major frame cost)
+    var gradKey = [Math.round(view.cx), Math.round(view.cy), Math.round(r),
+      settings.accent].join('|');
+    if (drawGlobe._gradKey !== gradKey) {
+      drawGlobe._gradKey = gradKey;
+      var glow = gtx.createRadialGradient(view.cx, view.cy, r * 0.92, view.cx, view.cy, r * 1.22);
+      glow.addColorStop(0, rgba(rgb, 0.20));
+      glow.addColorStop(0.55, rgba(rgb, 0.07));
+      glow.addColorStop(1, rgba(rgb, 0));
+      drawGlobe._glow = glow;
+      var ocean = gtx.createRadialGradient(
+        view.cx - r * 0.35, view.cy - r * 0.4, r * 0.1, view.cx, view.cy, r);
+      ocean.addColorStop(0, 'rgba(14,52,96,0.92)');
+      ocean.addColorStop(0.7, 'rgba(6,28,58,0.94)');
+      ocean.addColorStop(1, 'rgba(2,12,30,0.97)');
+      drawGlobe._ocean = ocean;
+    }
+    gtx.fillStyle = drawGlobe._glow;
     gtx.beginPath(); gtx.arc(view.cx, view.cy, r * 1.22, 0, Math.PI * 2); gtx.fill();
-
-    var ocean = gtx.createRadialGradient(
-      view.cx - r * 0.35, view.cy - r * 0.4, r * 0.1, view.cx, view.cy, r);
-    ocean.addColorStop(0, 'rgba(14,52,96,0.92)');
-    ocean.addColorStop(0.7, 'rgba(6,28,58,0.94)');
-    ocean.addColorStop(1, 'rgba(2,12,30,0.97)');
-    gtx.fillStyle = ocean;
+    gtx.fillStyle = drawGlobe._ocean;
     gtx.beginPath(); gtx.arc(view.cx, view.cy, r, 0, Math.PI * 2); gtx.fill();
 
     gtx.save();
     gtx.beginPath(); gtx.arc(view.cx, view.cy, r, 0, Math.PI * 2); gtx.clip();
 
-    // graticule
-    if (settings.graticule) {
+    // graticule (precomputed trig, inline projection)
+    if (settings.graticule && !(celebrationGroup && fxQuality < 0.6)) {
+      if (!drawGlobe._grat) {
+        var grat = { lats: [], lons: [] };
+        for (var glat = -60; glat <= 75; glat += 15) {
+          grat.lats.push({ sin: Math.sin(glat * DEG), cos: Math.cos(glat * DEG) });
+        }
+        for (var glon = -180; glon < 180; glon += 15) {
+          grat.lons.push({ sin: Math.sin(glon * DEG), cos: Math.cos(glon * DEG) });
+        }
+        grat.steps = [];
+        for (var gs = -180; gs <= 180; gs += 4) {
+          grat.steps.push({ deg: gs, sin: Math.sin(gs * DEG), cos: Math.cos(gs * DEG) });
+        }
+        drawGlobe._grat = grat;
+      }
+      var grat2 = drawGlobe._grat;
+      var gPhi0 = centerLat * DEG;
+      var gSinPhi0 = Math.sin(gPhi0), gCosPhi0 = Math.cos(gPhi0);
+      var gCL = (centerLon + introLonOffset) * DEG;
+      var gCosCL = Math.cos(gCL), gSinCL = Math.sin(gCL);
       gtx.strokeStyle = rgba(rgb, 0.13);
       gtx.lineWidth = 1;
-      var lat, lon, p, started;
-      for (lat = -60; lat <= 75; lat += 15) {
-        gtx.beginPath(); started = false;
-        for (lon = -180; lon <= 180; lon += 3) {
-          p = project(lat, lon);
-          if (p) { if (!started) { gtx.moveTo(p.x, p.y); started = true; } else gtx.lineTo(p.x, p.y); }
-          else started = false;
+      gtx.beginPath();
+      grat2.lats.forEach(function (la) {
+        var started = false;
+        grat2.steps.forEach(function (st) {
+          var cosLam = st.cos * gCosCL + st.sin * gSinCL;
+          var cosc = gSinPhi0 * la.sin + gCosPhi0 * la.cos * cosLam;
+          if (cosc < 0.02) { started = false; return; }
+          var sinLam = st.sin * gCosCL - st.cos * gSinCL;
+          var x = view.cx + r * la.cos * sinLam;
+          var y = view.cy - r * (gCosPhi0 * la.sin - gSinPhi0 * la.cos * cosLam);
+          if (!started) { gtx.moveTo(x, y); started = true; } else gtx.lineTo(x, y);
+        });
+      });
+      grat2.lons.forEach(function (lo) {
+        var cosLam = lo.cos * gCosCL + lo.sin * gSinCL;
+        var sinLam = lo.sin * gCosCL - lo.cos * gSinCL;
+        var started = false;
+        for (var laDeg = -84; laDeg <= 84; laDeg += 4) {
+          var laRad = laDeg * DEG;
+          var sinLa = Math.sin(laRad), cosLa = Math.cos(laRad);
+          var cosc = gSinPhi0 * sinLa + gCosPhi0 * cosLa * cosLam;
+          if (cosc < 0.02) { started = false; continue; }
+          var x = view.cx + r * cosLa * sinLam;
+          var y = view.cy - r * (gCosPhi0 * sinLa - gSinPhi0 * cosLa * cosLam);
+          if (!started) { gtx.moveTo(x, y); started = true; } else gtx.lineTo(x, y);
         }
-        gtx.stroke();
-      }
-      for (lon = -180; lon < 180; lon += 15) {
-        gtx.beginPath(); started = false;
-        for (lat = -85; lat <= 85; lat += 3) {
-          p = project(lat, lon);
-          if (p) { if (!started) { gtx.moveTo(p.x, p.y); started = true; } else gtx.lineTo(p.x, p.y); }
-          else started = false;
-        }
-        gtx.stroke();
-      }
+      });
+      gtx.stroke();
     }
 
     // focus timezone band: the longitude wedge that is about to hit 00:00
@@ -549,22 +591,50 @@
       gtx.shadowBlur = 0;
     }
 
-    // land dots, shaded by depth and by day/night
+    // Land dots, shaded by depth and day/night. Batched into alpha
+    // buckets (one path + one fill each) with inline projection from
+    // precomputed trig: per-dot arc/fill/fillStyle was the biggest
+    // frame cost (~3900 visible dots).
     var utcDate = new Date(nowMs);
-    var sunLon = 180 - (utcDate.getUTCHours() + utcDate.getUTCMinutes() / 60) * 15;
+    var sunLonRad = (180 - (utcDate.getUTCHours() + utcDate.getUTCMinutes() / 60) * 15) * DEG;
+    var cosSunLon = Math.cos(sunLonRad), sinSunLon = Math.sin(sunLonRad);
     var dotR = Math.max(1.1, r / 330);
+    var phi0 = centerLat * DEG;
+    var sinPhi0 = Math.sin(phi0), cosPhi0 = Math.cos(phi0);
+    var centerLonRad = (centerLon + introLonOffset) * DEG;
+    var cosCL = Math.cos(centerLonRad), sinCL = Math.sin(centerLonRad);
+    var BUCKETS = 12;
+    var bucketPaths = drawGlobe._buckets;
+    if (!bucketPaths) {
+      bucketPaths = drawGlobe._buckets = [];
+      for (var bi = 0; bi < BUCKETS; bi++) bucketPaths.push([]);
+    }
+    for (var bj = 0; bj < BUCKETS; bj++) bucketPaths[bj].length = 0;
     for (var d = 0; d < landDots.length; d++) {
       var dot = landDots[d];
-      p = project(dot.lat, dot.lon);
-      if (!p) continue;
-      var alpha = 0.25 + 0.75 * p.depth;
+      var cosLam = dot.cosLon * cosCL + dot.sinLon * sinCL;
+      var cosc = sinPhi0 * dot.sinLat + cosPhi0 * dot.cosLat * cosLam;
+      if (cosc < 0.02) continue;
+      var sinLam = dot.sinLon * cosCL - dot.cosLon * sinCL;
+      var x = view.cx + r * dot.cosLat * sinLam;
+      var y = view.cy - r * (cosPhi0 * dot.sinLat - sinPhi0 * dot.cosLat * cosLam);
+      var alpha = 0.25 + 0.75 * cosc;
       if (settings.terminator) {
-        var cosSun = Math.cos((dot.lon - sunLon) * DEG) * Math.cos(dot.lat * DEG);
+        var cosSun = (dot.cosLon * cosSunLon + dot.sinLon * sinSunLon) * dot.cosLat;
         alpha *= 0.35 + 0.65 * Math.max(0, Math.min(1, (cosSun + 0.25) / 0.9));
       }
-      gtx.fillStyle = rgba(rgb, alpha * 0.9);
+      var bucket = Math.min(BUCKETS - 1, (alpha * BUCKETS) | 0);
+      bucketPaths[bucket].push(x, y, dotR * (0.6 + 0.6 * cosc));
+    }
+    for (var bk = 0; bk < BUCKETS; bk++) {
+      var pts = bucketPaths[bk];
+      if (!pts.length) continue;
+      gtx.fillStyle = rgba(rgb, ((bk + 0.5) / BUCKETS) * 0.9);
       gtx.beginPath();
-      gtx.arc(p.x, p.y, dotR * (0.6 + 0.6 * p.depth), 0, Math.PI * 2);
+      for (var pi = 0; pi < pts.length; pi += 3) {
+        gtx.moveTo(pts[pi] + pts[pi + 2], pts[pi + 1]);
+        gtx.arc(pts[pi], pts[pi + 1], pts[pi + 2], 0, Math.PI * 2);
+      }
       gtx.fill();
     }
 
@@ -616,7 +686,8 @@
   // band's anchor point on the globe out to a label box around it.
   function drawCallouts(groups, focusGroup, nowMs, rgb, r) {
     lastCalloutBoxes = [];
-    var alpha = calloutAlpha * introUiAlpha;
+    var alpha = calloutAlpha * introUiAlpha *
+      (celebrationGroup && fxQuality < 0.6 ? 0 : 1);
     if (alpha <= 0.01) return;
     gtx.save();
     gtx.globalAlpha = alpha;
@@ -849,6 +920,31 @@
     els.celebration.classList.add('overlay-faded');
   }
 
+  // Adaptive FX quality: if frames get slow, particle counts and
+  // trails scale down so the celebration stays smooth instead of
+  // dropping frames. Recovers when headroom returns.
+  var fxQuality = 1;
+  var fxFrameEma = 16;
+  var PARTICLE_CAP = 6500;
+  var glowSprites = {};
+  function glowSprite(rgb) {
+    var key = rgb.join(',');
+    var sprite = glowSprites[key];
+    if (!sprite) {
+      sprite = document.createElement('canvas');
+      sprite.width = sprite.height = 48;
+      var c = sprite.getContext('2d');
+      var grad = c.createRadialGradient(24, 24, 0, 24, 24, 24);
+      grad.addColorStop(0, 'rgba(255,255,255,1)');
+      grad.addColorStop(0.25, rgba(rgb, 0.95));
+      grad.addColorStop(0.6, rgba(rgb, 0.35));
+      grad.addColorStop(1, rgba(rgb, 0));
+      c.fillStyle = grad;
+      c.fillRect(0, 0, 48, 48);
+      glowSprites[key] = sprite;
+    }
+    return sprite;
+  }
   var FIREWORK_COLORS = [
     [251, 191, 36], [34, 211, 238], [240, 171, 252], [255, 255, 255],
     [248, 113, 113], [74, 222, 128], [147, 197, 253], [253, 224, 71]
@@ -868,7 +964,8 @@
   function explode(rocket) {
     var max = settings.effects === 'max';
     var count = Math.round((rocket.big ? 170 : 95) *
-      (max ? 2.6 : settings.effects === 'low' ? 0.55 : 1.2));
+      (max ? 2.6 : settings.effects === 'low' ? 0.55 : 1.2) * fxQuality);
+    count = Math.min(count, Math.max(0, PARTICLE_CAP * fxQuality - particles.length));
     // Burst shapes: sphere, ring (uniform speed), willow (slow fall)
     var shape = Math.random();
     var ring = shape < 0.3, willow = !ring && shape < 0.55;
@@ -890,7 +987,7 @@
         size: (1.6 + Math.random() * 2.6) * (max ? 1.35 : 1)
       });
     }
-    if (max) {
+    if (max && particles.length < PARTICLE_CAP * fxQuality) {
       // secondary inner burst in a contrasting color
       for (var j = 0; j < 60; j++) {
         var a2 = Math.random() * Math.PI * 2;
@@ -904,48 +1001,71 @@
       }
     }
   }
-  function drawFx(nowMs, perfNow) {
+  var spawnAcc = 0;
+  function drawFx(nowMs, perfNow, dtSec) {
     ftx.clearRect(0, 0, view.w, view.h);
+    var k = Math.min(2.5, Math.max(0.25, (dtSec || 1 / 60) * 60)); // 60fps units
     pendingFireworks = pendingFireworks.filter(function (p) {
       if (perfNow >= p.at) { launchFirework(p.big); return false; }
       return true;
     });
     if (celebrationNewYear && perfNow < celebrationUntilPerf) {
-      var rate = celebrationNewYear ? 0.30 : 0.16;
-      if (settings.effects === 'max') rate *= 3.2;
-      if (settings.effects === 'low') rate *= 0.45;
-      if (Math.random() < rate) launchFirework(celebrationNewYear);
-      if (settings.effects === 'max' && Math.random() < 0.35) {
-        launchFirework(true);
+      // launches per second (frame-rate independent), scaled by quality
+      var perSec = settings.effects === 'max' ? 26
+        : settings.effects === 'low' ? 4 : 10;
+      spawnAcc += perSec * fxQuality * (dtSec || 1 / 60);
+      while (spawnAcc >= 1) {
+        spawnAcc -= 1;
+        if (particles.length < PARTICLE_CAP * fxQuality) launchFirework(celebrationNewYear);
       }
+    } else {
+      spawnAcc = 0;
     }
     rockets = rockets.filter(function (rk) {
-      rk.y += rk.vy; rk.vy += 0.06;
-      ftx.fillStyle = rgba(rk.rgb, 0.95);
-      ftx.beginPath(); ftx.arc(rk.x, rk.y, 2.4, 0, Math.PI * 2); ftx.fill();
+      rk.y += rk.vy * k; rk.vy += 0.06 * k;
+      var sprite = glowSprite(rk.rgb);
+      ftx.globalAlpha = 0.95;
+      ftx.drawImage(sprite, rk.x - 9, rk.y - 9, 18, 18);
       if (rk.y <= rk.targetY || rk.vy >= -1) { explode(rk); return false; }
       return true;
     });
-    particles = particles.filter(function (pt) {
-      pt.px = pt.x; pt.py = pt.y;
-      pt.x += pt.vx; pt.y += pt.vy;
-      pt.vx *= 0.985; pt.vy = pt.vy * 0.985 + (pt.gravity || 0.045);
-      pt.life -= pt.decay;
-      if (pt.life <= 0) return false;
-      // trail line + glowing head
-      ftx.strokeStyle = rgba(pt.rgb, Math.max(0, pt.life) * 0.55);
-      ftx.lineWidth = Math.max(0.6, pt.size * pt.life * 0.7);
-      ftx.beginPath(); ftx.moveTo(pt.px, pt.py); ftx.lineTo(pt.x, pt.y); ftx.stroke();
-      ftx.fillStyle = rgba(pt.rgb, Math.max(0, pt.life));
-      ftx.shadowColor = rgba(pt.rgb, 0.9); ftx.shadowBlur = 10;
-      ftx.beginPath(); ftx.arc(pt.x, pt.y, pt.size * pt.life + 0.4, 0, Math.PI * 2); ftx.fill();
-      ftx.shadowBlur = 0;
-      return true;
-    });
+    // trails: one batched path (per-particle stroke + shadowBlur was
+    // the frame killer); skipped when quality drops
+    var alive = [];
+    if (fxQuality > 0.55) {
+      ftx.strokeStyle = 'rgba(255,255,255,0.20)';
+      ftx.lineWidth = 1.1;
+      ftx.beginPath();
+      for (var ti = 0; ti < particles.length; ti++) {
+        var tp = particles[ti];
+        if (tp.life > tp.decay * k) {
+          ftx.moveTo(tp.x, tp.y);
+          ftx.lineTo(tp.x - tp.vx * 1.6, tp.y - tp.vy * 1.6);
+        }
+      }
+      ftx.stroke();
+    }
+    ftx.globalCompositeOperation = 'lighter';
+    for (var i = 0; i < particles.length; i++) {
+      var pt = particles[i];
+      pt.x += pt.vx * k; pt.y += pt.vy * k;
+      var drag = Math.pow(0.985, k);
+      pt.vx *= drag; pt.vy = pt.vy * drag + (pt.gravity || 0.045) * k;
+      pt.life -= pt.decay * k;
+      if (pt.life <= 0) continue;
+      alive.push(pt);
+      var size = pt.size * (1.8 + 2.6 * pt.life);
+      ftx.globalAlpha = Math.min(1, pt.life * 1.15);
+      ftx.drawImage(glowSprite(pt.rgb),
+        pt.x - size / 2, pt.y - size / 2, size, size);
+    }
+    particles = alive;
+    ftx.globalCompositeOperation = 'source-over';
+    ftx.globalAlpha = 1;
     // confetti for new year
     var confettiN = settings.effects === 'max' ? 3 : 1;
     for (var ci = 0; ci < confettiN; ci++) {
-    if (celebrationNewYear && perfNow < celebrationUntilPerf && Math.random() < 0.6) {
+    if (celebrationNewYear && perfNow < celebrationUntilPerf && particles.length < PARTICLE_CAP * fxQuality && Math.random() < 0.6) {
       particles.push({
         x: Math.random() * view.w, y: -8,
         vx: (Math.random() - 0.5) * 1.6, vy: 1.6 + Math.random() * 2.2,
@@ -1367,7 +1487,13 @@
     }
 
     drawGlobe(nowMs, focusGroup, focusStrength, groups);
-    drawFx(nowMs, perfNow);
+    drawFx(nowMs, perfNow, dt);
+    // adaptive FX quality from frame time (only while celebrating)
+    if (celebrationGroup) {
+      fxFrameEma = fxFrameEma * 0.92 + (dt * 1000) * 0.08;
+      if (fxFrameEma > 26 && fxQuality > 0.3) fxQuality = Math.max(0.3, fxQuality - 0.05);
+      else if (fxFrameEma < 17.5 && fxQuality < 1) fxQuality = Math.min(1, fxQuality + 0.01);
+    }
     renderHud(nowMs, groups, focusGroup);
   }
 
@@ -1840,7 +1966,8 @@
       },
       state: function () {
         return { centerLon: centerLon, centerLat: centerLat,
-                 displayNow: displayNow() };
+                 displayNow: displayNow(), particles: particles.length,
+                 fxQuality: fxQuality };
       }
     };
   }
