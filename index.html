@@ -184,7 +184,7 @@ body[data-ui="button"] .hud *, body[data-ui="hidden"] .hud * { pointer-events: n
   animation: celebrate-in .7s cubic-bezier(.2,1.6,.3,1);
 }
 #celebration.new-year #celebration-title {
-  font-size: min(15vh, 132px); letter-spacing: 0.04em;
+  font-size: min(15vh, 132px, 25vw); letter-spacing: 0.04em;
   background: linear-gradient(180deg, #fff7d6, var(--gold) 55%, #b45309);
   -webkit-background-clip: text; background-clip: text; color: transparent;
   text-shadow: none; filter: drop-shadow(0 0 34px rgba(251,191,36,.65));
@@ -1581,7 +1581,7 @@ window.MG_RECORD_HOOKS = false;
     gtx.beginPath(); gtx.arc(view.cx, view.cy, r, 0, Math.PI * 2); gtx.clip();
 
     // graticule (precomputed trig, inline projection)
-    if (settings.graticule && !(celebrationGroup && fxQuality < 0.6)) {
+    if (settings.graticule) {
       if (!drawGlobe._grat) {
         var grat = { lats: [], lons: [] };
         for (var glat = -60; glat <= 75; glat += 15) {
@@ -1761,8 +1761,7 @@ window.MG_RECORD_HOOKS = false;
   var lastCalloutPerf = 0;
   function drawCallouts(groups, focusGroup, nowMs, rgb, r) {
     lastCalloutBoxes = [];
-    var alpha = calloutAlpha * introUiAlpha *
-      (celebrationGroup && fxQuality < 0.6 ? 0 : 1);
+    var alpha = calloutAlpha * introUiAlpha;
     if (alpha <= 0.01) return;
     gtx.save();
     gtx.globalAlpha = alpha;
@@ -2585,7 +2584,10 @@ window.MG_RECORD_HOOKS = false;
     // adaptive FX quality from frame time (only while celebrating)
     if (celebrationGroup) {
       fxFrameEma = fxFrameEma * 0.92 + (dt * 1000) * 0.08;
-      if (fxFrameEma > 26 && fxQuality > 0.3) fxQuality = Math.max(0.3, fxQuality - 0.05);
+      // Shed particles only: labels/graticule stay (hiding them made
+      // the globe look bare). Drop faster when badly over budget.
+      if (fxFrameEma > 34 && fxQuality > 0.18) fxQuality = Math.max(0.18, fxQuality - 0.09);
+      else if (fxFrameEma > 26 && fxQuality > 0.18) fxQuality = Math.max(0.18, fxQuality - 0.05);
       else if (fxFrameEma < 17.5 && fxQuality < 1) fxQuality = Math.min(1, fxQuality + 0.01);
     }
     renderHud(nowMs, groups, focusGroup);

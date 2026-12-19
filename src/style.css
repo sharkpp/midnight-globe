@@ -176,7 +176,7 @@ body[data-ui="button"] .hud *, body[data-ui="hidden"] .hud * { pointer-events: n
   animation: celebrate-in .7s cubic-bezier(.2,1.6,.3,1);
 }
 #celebration.new-year #celebration-title {
-  font-size: min(15vh, 132px); letter-spacing: 0.04em;
+  font-size: min(15vh, 132px, 25vw); letter-spacing: 0.04em;
   background: linear-gradient(180deg, #fff7d6, var(--gold) 55%, #b45309);
   -webkit-background-clip: text; background-clip: text; color: transparent;
   text-shadow: none; filter: drop-shadow(0 0 34px rgba(251,191,36,.65));

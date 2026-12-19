@@ -509,7 +509,7 @@
     gtx.beginPath(); gtx.arc(view.cx, view.cy, r, 0, Math.PI * 2); gtx.clip();
 
     // graticule (precomputed trig, inline projection)
-    if (settings.graticule && !(celebrationGroup && fxQuality < 0.6)) {
+    if (settings.graticule) {
       if (!drawGlobe._grat) {
         var grat = { lats: [], lons: [] };
         for (var glat = -60; glat <= 75; glat += 15) {
@@ -689,8 +689,7 @@
   var lastCalloutPerf = 0;
   function drawCallouts(groups, focusGroup, nowMs, rgb, r) {
     lastCalloutBoxes = [];
-    var alpha = calloutAlpha * introUiAlpha *
-      (celebrationGroup && fxQuality < 0.6 ? 0 : 1);
+    var alpha = calloutAlpha * introUiAlpha;
     if (alpha <= 0.01) return;
     gtx.save();
     gtx.globalAlpha = alpha;
@@ -1513,7 +1512,10 @@
     // adaptive FX quality from frame time (only while celebrating)
     if (celebrationGroup) {
       fxFrameEma = fxFrameEma * 0.92 + (dt * 1000) * 0.08;
-      if (fxFrameEma > 26 && fxQuality > 0.3) fxQuality = Math.max(0.3, fxQuality - 0.05);
+      // Shed particles only: labels/graticule stay (hiding them made
+      // the globe look bare). Drop faster when badly over budget.
+      if (fxFrameEma > 34 && fxQuality > 0.18) fxQuality = Math.max(0.18, fxQuality - 0.09);
+      else if (fxFrameEma > 26 && fxQuality > 0.18) fxQuality = Math.max(0.18, fxQuality - 0.05);
       else if (fxFrameEma < 17.5 && fxQuality < 1) fxQuality = Math.min(1, fxQuality + 0.01);
     }
     renderHud(nowMs, groups, focusGroup);
