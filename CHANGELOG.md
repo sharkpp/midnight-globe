@@ -42,6 +42,9 @@ MIDNIGHT GLOBE の変更履歴。バージョンは `vX.Y.Z` タグで指定し�
   負荷を下げる方式をやめた（地球だけに見えるため）。代わりに
   花火パーティクルをより深くまで減らす
 - スマホで HAPPY NEW YEAR が画面幅からはみ出さないよう文字サイズ調整
+- Cloudflare Workers（Static Assets）公開用の `wrangler.jsonc` と、
+  公開用フォルダ `_site/` を組み立てる `tools/build-site.mjs` を追加
+  （GitHub Pages と共用。`npm run deploy:workers`）
 - 設定保存で移行済みフラグが消え、次回起動時に音オン・演出最大へ
   戻ってしまう不具合を修正（音を切っても再読み込みで戻っていた）
 

@@ -4,7 +4,9 @@
   "private": true,
   "scripts": {
     "build": "node tools/build.mjs",
-    "test": "node --test test/time-core.test.mjs"
+    "test": "node --test test/time-core.test.mjs",
+    "build:site": "node tools/build-site.mjs",
+    "deploy:workers": "node tools/build-site.mjs && npx wrangler deploy"
   },
   "version": "1.5.0",
   "license": "MIT"

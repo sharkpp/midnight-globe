@@ -28,31 +28,7 @@ jobs:
         with:
           node-version: 20
       - name: Build Canary and every tagged release
-        run: |
-          set -euo pipefail
-          mkdir -p _site/canary
-          APP_VERSION="canary-$(git rev-parse --short HEAD)" node tools/build.mjs
-          cp index.html _site/canary/index.html
-          cp index.html _site/index.html
-          tags="$(git tag -l 'v*' --sort=v:refname)"
-          echo "tags: $tags"
-          for tag in $tags; do
-            rm -rf /tmp/release-src
-            mkdir -p /tmp/release-src "_site/$tag"
-            git archive "$tag" | tar -x -C /tmp/release-src
-            if [ -f /tmp/release-src/tools/build.mjs ]; then
-              (cd /tmp/release-src && APP_VERSION="$tag" node tools/build.mjs)
-            fi
-            cp /tmp/release-src/index.html "_site/$tag/index.html"
-          done
-          latest="$(echo "$tags" | tail -n 1)"
-          if [ -n "$latest" ]; then
-            mkdir -p _site/latest
-            cp "_site/$latest/index.html" _site/latest/index.html
-          fi
-          dated="$(git for-each-ref refs/tags/v* --sort=v:refname --format='%(refname:short)=%(taggerdate:short)')"
-          node tools/versions-page.mjs $dated
-          find _site -maxdepth 2 -type f | sort
+        run: node tools/build-site.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

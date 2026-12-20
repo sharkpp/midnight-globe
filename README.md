@@ -142,6 +142,24 @@ node --test test/time-core.test.mjs
 直前タグからのコミット一覧）と、GitHub Pages の `/latest/` および
 `/vX.Y.Z/` が自動で公開されます。
 
+### Cloudflare Workers での公開
+
+静的アセット（Static Assets）として公開できます。Workerのコードは不要です。
+
+```sh
+npx wrangler login    # 初回のみ
+npm run deploy:workers  # _site/ を組み立てて wrangler deploy
+```
+
+公開用フォルダ `_site/`（ルート=Canary、`/canary/`、`/latest/`、
+`/vX.Y.Z/`、バージョン一覧）は `node tools/build-site.mjs` が組み立て、
+GitHub Pages と共用しています。設定は [wrangler.jsonc](wrangler.jsonc)。
+pushで自動デプロイする場合は、Cloudflareダッシュボードの
+Workers & Pages → Create application → Import a repository でこの
+リポジトリを接続し、ビルドコマンドに `node tools/build-site.mjs`、
+デプロイコマンドに `npx wrangler deploy` を指定してください
+（過去バージョンの組み立てにはgitタグが必要です）。
+
 ## ライセンス
 
 MIT License（[LICENSE](LICENSE) 参照）。

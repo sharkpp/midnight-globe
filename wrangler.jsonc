@@ -1,0 +1,12 @@
+{
+  // Cloudflare Workers Static Assets: no Worker code, _site/ is
+  // served as-is. Assemble it first with: node tools/build-site.mjs
+  // Deploy with: npx wrangler deploy
+  "name": "midnight-globe",
+  "compatibility_date": "2026-12-20",
+  "assets": {
+    "directory": "./_site"
+  }
+  // Custom domain (zone must be on Cloudflare), e.g.:
+  // "routes": [{ "pattern": "midnight-globe.sharkpp.net", "custom_domain": true }]
+}
