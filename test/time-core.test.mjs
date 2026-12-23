@@ -71,6 +71,18 @@ test('correctionFromSample uses RTT midpoint', () => {
   assert.equal(TC.correctionFromSample(1000, 1000, 1000), 0);
 });
 
+test('crossedWithin: frame gap / clock jump over midnight still counts', () => {
+  const target = Date.UTC(2026, 11, 31, 15, 0, 0); // Tokyo New Year
+  assert.equal(TC.crossedWithin(target, target - 1, 120000), false);
+  assert.equal(TC.crossedWithin(target, target, 120000), true);
+  // Tab hidden from 23:59:50 to 00:00:30, or a re-sync jumping +40s:
+  // the previous frame was not within 1.5s of midnight, yet it counts.
+  assert.equal(TC.crossedWithin(target, target + 30000, 120000), true);
+  assert.equal(TC.crossedWithin(target, target + 120000, 120000), true);
+  // Too late: returning minutes later must not celebrate stale.
+  assert.equal(TC.crossedWithin(target, target + 120001, 120000), false);
+});
+
 test('formatDuration / formatClock', () => {
   assert.equal(TC.formatDuration(0), '00:00:00');
   assert.equal(TC.formatDuration(3661000), '01:01:01');

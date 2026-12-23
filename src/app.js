@@ -1414,12 +1414,16 @@
     var groups = groupsCache;
     var next = groups[0];
 
-    // midnight crossing detection: previous next group was about to hit 0
-    // and its msUntil has now wrapped to almost a full day.
-    if (prevNext && prevNext.msUntil < 1500) {
+    // Midnight crossing detection by instant, not by the previous
+    // frame's msUntil: frames can stop across 00:00 (hidden tab,
+    // sleeping device) and a clock re-sync can jump over it, and the
+    // old "<1.5s to go on the previous frame" check then never fired,
+    // so the celebration (New Year fireworks included) was skipped.
+    // Celebrate up to 2 minutes late; after that it would be stale.
+    if (prevNext && TC.crossedWithin(prevNext.targetMs, nowMs, 120000)) {
       var same = groups.find(function (g) { return g.offsetMin === prevNext.offsetMin; });
-      if (same && same.msUntil > TC.DAY_MS - 5000) {
-        var key = same.offsetMin + '@' + Math.floor(nowMs / TC.DAY_MS);
+      if (same) {
+        var key = same.offsetMin + '@' + prevNext.targetMs;
         if (!celebratedKeys[key]) {
           celebratedKeys[key] = true;
           // groupCities at the crossing already shows the new date; the
@@ -1434,7 +1438,10 @@
         }
       }
     }
-    prevNext = { offsetMin: next.offsetMin, msUntil: next.msUntil };
+    prevNext = {
+      offsetMin: next.offsetMin, msUntil: next.msUntil,
+      targetMs: nowMs + next.msUntil
+    };
 
     // focus selection
     var focusGroup = null;

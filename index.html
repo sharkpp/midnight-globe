@@ -904,6 +904,15 @@ window.MG_RECORD_HOOKS = false;
     return serverMs + (receivedAtMs - sentAtMs) / 2 - receivedAtMs;
   }
 
+  // True when nowMs has reached a previously computed midnight instant
+  // (targetMs) but not so long ago that celebrating would be stale.
+  // Comparing instants, rather than the previous frame's msUntil, keeps
+  // the celebration working when frames stop across midnight (hidden
+  // tab, sleeping device) or a clock re-sync jumps over 00:00.
+  function crossedWithin(targetMs, nowMs, windowMs) {
+    return nowMs >= targetMs && nowMs - targetMs <= windowMs;
+  }
+
   function pad2(n) { return String(n).padStart(2, '0'); }
 
   function formatClock(parts, opts) {
@@ -935,6 +944,7 @@ window.MG_RECORD_HOOKS = false;
     formatOffset: formatOffset,
     groupCities: groupCities,
     correctionFromSample: correctionFromSample,
+    crossedWithin: crossedWithin,
     formatClock: formatClock,
     formatDuration: formatDuration
   };
@@ -2486,12 +2496,16 @@ window.MG_RECORD_HOOKS = false;
     var groups = groupsCache;
     var next = groups[0];
 
-    // midnight crossing detection: previous next group was about to hit 0
-    // and its msUntil has now wrapped to almost a full day.
-    if (prevNext && prevNext.msUntil < 1500) {
+    // Midnight crossing detection by instant, not by the previous
+    // frame's msUntil: frames can stop across 00:00 (hidden tab,
+    // sleeping device) and a clock re-sync can jump over it, and the
+    // old "<1.5s to go on the previous frame" check then never fired,
+    // so the celebration (New Year fireworks included) was skipped.
+    // Celebrate up to 2 minutes late; after that it would be stale.
+    if (prevNext && TC.crossedWithin(prevNext.targetMs, nowMs, 120000)) {
       var same = groups.find(function (g) { return g.offsetMin === prevNext.offsetMin; });
-      if (same && same.msUntil > TC.DAY_MS - 5000) {
-        var key = same.offsetMin + '@' + Math.floor(nowMs / TC.DAY_MS);
+      if (same) {
+        var key = same.offsetMin + '@' + prevNext.targetMs;
         if (!celebratedKeys[key]) {
           celebratedKeys[key] = true;
           // groupCities at the crossing already shows the new date; the
@@ -2506,7 +2520,10 @@ window.MG_RECORD_HOOKS = false;
         }
       }
     }
-    prevNext = { offsetMin: next.offsetMin, msUntil: next.msUntil };
+    prevNext = {
+      offsetMin: next.offsetMin, msUntil: next.msUntil,
+      targetMs: nowMs + next.msUntil
+    };
 
     // focus selection
     var focusGroup = null;

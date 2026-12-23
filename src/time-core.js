@@ -90,6 +90,15 @@
     return serverMs + (receivedAtMs - sentAtMs) / 2 - receivedAtMs;
   }
 
+  // True when nowMs has reached a previously computed midnight instant
+  // (targetMs) but not so long ago that celebrating would be stale.
+  // Comparing instants, rather than the previous frame's msUntil, keeps
+  // the celebration working when frames stop across midnight (hidden
+  // tab, sleeping device) or a clock re-sync jumps over 00:00.
+  function crossedWithin(targetMs, nowMs, windowMs) {
+    return nowMs >= targetMs && nowMs - targetMs <= windowMs;
+  }
+
   function pad2(n) { return String(n).padStart(2, '0'); }
 
   function formatClock(parts, opts) {
@@ -121,6 +130,7 @@
     formatOffset: formatOffset,
     groupCities: groupCities,
     correctionFromSample: correctionFromSample,
+    crossedWithin: crossedWithin,
     formatClock: formatClock,
     formatDuration: formatDuration
   };
