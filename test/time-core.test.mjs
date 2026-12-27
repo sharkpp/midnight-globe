@@ -71,16 +71,30 @@ test('correctionFromSample uses RTT midpoint', () => {
   assert.equal(TC.correctionFromSample(1000, 1000, 1000), 0);
 });
 
-test('crossedWithin: frame gap / clock jump over midnight still counts', () => {
-  const target = Date.UTC(2026, 11, 31, 15, 0, 0); // Tokyo New Year
-  assert.equal(TC.crossedWithin(target, target - 1, 120000), false);
-  assert.equal(TC.crossedWithin(target, target, 120000), true);
+test('recentMidnight: frame gap / clock jump over midnight still counts', () => {
+  const at = (ms) => TC.recentMidnight(TC.groupCities(CITIES, ms), ms, 120000);
+  // 1s before Tokyo New Year: the last midnight anywhere was over
+  // 2 minutes ago, so nothing to celebrate yet.
+  assert.equal(at(Date.UTC(2026, 11, 31, 14, 59, 59)), null);
+  // Exactly Tokyo 00:00 Jan 1.
+  const exact = at(Date.UTC(2026, 11, 31, 15, 0, 0));
+  assert.equal(exact.group.offsetMin, 540);
+  assert.equal(exact.elapsedMs, 0);
   // Tab hidden from 23:59:50 to 00:00:30, or a re-sync jumping +40s:
   // the previous frame was not within 1.5s of midnight, yet it counts.
-  assert.equal(TC.crossedWithin(target, target + 30000, 120000), true);
-  assert.equal(TC.crossedWithin(target, target + 120000, 120000), true);
-  // Too late: returning minutes later must not celebrate stale.
-  assert.equal(TC.crossedWithin(target, target + 120001, 120000), false);
+  const late = at(Date.UTC(2026, 11, 31, 15, 1, 30));
+  assert.equal(late.group.offsetMin, 540);
+  assert.equal(late.elapsedMs, 90000);
+  assert.equal(late.targetMs, Date.UTC(2026, 11, 31, 15, 0, 0));
+  // Returning 3 minutes after Tokyo midnight is stale: no celebration.
+  assert.equal(at(Date.UTC(2026, 11, 31, 15, 3, 0)), null);
+  // Gap spanning two midnights: asleep from before Tokyo 00:00 until
+  // 1 minute after Beijing (UTC+8) 00:00. Tokyo is an hour stale, but
+  // Beijing's midnight is fresh and must be the one celebrated.
+  const spanned = at(Date.UTC(2026, 11, 31, 16, 1, 0));
+  assert.equal(spanned.group.offsetMin, 480);
+  assert.equal(spanned.elapsedMs, 60000);
+  assert.equal(spanned.targetMs, Date.UTC(2026, 11, 31, 16, 0, 0));
 });
 
 test('formatDuration / formatClock', () => {

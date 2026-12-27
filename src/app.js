@@ -1420,10 +1420,16 @@
     // old "<1.5s to go on the previous frame" check then never fired,
     // so the celebration (New Year fireworks included) was skipped.
     // Celebrate up to 2 minutes late; after that it would be stale.
-    if (prevNext && TC.crossedWithin(prevNext.targetMs, nowMs, 120000)) {
-      var same = groups.find(function (g) { return g.offsetMin === prevNext.offsetMin; });
-      if (same) {
-        var key = same.offsetMin + '@' + prevNext.targetMs;
+    // All groups are checked, not just the one that was next on the
+    // last frame, so a gap spanning two midnights (e.g. sleeping
+    // from 23:59 Tokyo to just after Beijing's 00:00 an hour later)
+    // still celebrates the later group. prevNext gates the first
+    // frame after load/demo jumps, preserving the old behaviour of
+    // not celebrating a midnight that passed before the page opened.
+    if (prevNext) {
+      var recent = TC.recentMidnight(groups, nowMs, 120000);
+      if (recent) {
+        var key = recent.group.offsetMin + '@' + recent.targetMs;
         if (!celebratedKeys[key]) {
           celebratedKeys[key] = true;
           // groupCities at the crossing already shows the new date; the
@@ -1431,8 +1437,8 @@
           // Fresh parts: the cached ones can still show Dec 31 23:59:59
           // for up to 200ms after the crossing, which turned the New
           // Year celebration into an ordinary one (no fireworks).
-          var p = TC.zonedParts(same.cities[0].tz, nowMs);
-          startCelebration(Object.assign({}, same, {
+          var p = TC.zonedParts(recent.group.cities[0].tz, nowMs);
+          startCelebration(Object.assign({}, recent.group, {
             isNewYearNext: p.month === 1 && p.day === 1
           }), nowMs);
         }
