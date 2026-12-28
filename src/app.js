@@ -15,7 +15,7 @@
     callouts: true, calloutDensity: 'all', calloutGrouping: 'group',
     calloutPlacement: 'around',
     countdownSec: 10, effects: 'max', sound: true,
-    bgm: true, beepPattern: 'classic', chimePattern: 'classic',
+    bgm: true, tickSound: true, beepPattern: 'classic', chimePattern: 'classic',
     intro: true, uiFade: true,
     syncIntervalSec: 60
   };
@@ -103,6 +103,7 @@
     '控えめ': 'Subtle', '通常': 'Normal', '最大': 'Maximum',
     'カウントダウン音・チャイム': 'Countdown beeps & chime',
     'BGM': 'BGM',
+    '秒針音（1秒ごとの音）': 'Second tick (every second)',
     'カウントダウン音のパターン': 'Countdown beep pattern',
     'チャイムのパターン': 'Chime pattern',
     'クラシック': 'Classic', 'ソフト': 'Soft', 'ベル': 'Bell',
@@ -1178,6 +1179,21 @@
     });
   }
 
+  // Soft tick every second (the corrected clock's second boundary),
+  // so time passing is audible outside the countdown too.
+  var lastTickSecond = null;
+  function tickSound(nowMs, inCountdown) {
+    var sec = Math.floor(nowMs / 1000);
+    if (sec === lastTickSecond) return;
+    var first = lastTickSecond === null;
+    lastTickSecond = sec;
+    if (first || inCountdown || !settings.tickSound) return;
+    if (!audioCtx || audioCtx.state !== 'running') return;
+    // gentle clock tick; a slightly higher note on each 10-second mark
+    if (sec % 10 === 0) tone(1567.98, 90, 0.030, 'sine');
+    else tone(1046.5, 55, 0.018, 'sine');
+  }
+
   // Generative ambient BGM: slow pad chords + soft arpeggio.
   var bgmTimer = null;
   var bgmStep = 0;
@@ -1205,7 +1221,7 @@
             osc.detune.value = detune;
             filter.type = 'lowpass'; filter.frequency.value = 900;
             gain.gain.setValueAtTime(0.0001, t0);
-            gain.gain.exponentialRampToValueAtTime(0.028, t0 + 1.6);
+            gain.gain.exponentialRampToValueAtTime(0.045, t0 + 1.6);
             gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 4.4);
             osc.connect(filter).connect(gain).connect(masterGain);
             osc.start(t0); osc.stop(t0 + 4.5);
@@ -1215,7 +1231,7 @@
     }
     if (bgmStep % 2 === 0) {
       var note = BGM_ARP[(bgmStep / 2) % BGM_ARP.length];
-      tone(note, 900, 0.022, 'sine');
+      tone(note, 900, 0.035, 'sine');
     }
     bgmStep++;
   }
@@ -1234,7 +1250,7 @@
   // first interaction so the default-on BGM and beeps can sound.
   ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
     window.addEventListener(ev, function () {
-      if (settings.bgm || settings.sound) { ensureAudio(); updateBgm(); }
+      if (settings.bgm || settings.sound || settings.tickSound) { ensureAudio(); updateBgm(); }
     }, { passive: true });
   });
 
@@ -1504,6 +1520,7 @@
       els.countdown.classList.add('overlay-faded');
       lastCountdownShown = null;
     }
+    tickSound(nowMs, next.msUntil <= settings.countdownSec * 1000 && next.msUntil > 0);
 
     // Celebration overlay: keep its city clocks ticking (they used to be
     // frozen at 00:00:00) and hide it on a performance.now() deadline.
@@ -1592,7 +1609,7 @@
       ['set-show-list', 'showList'], ['set-seconds', 'seconds'], ['set-hour12', 'hour12'],
       ['set-city-en', 'cityEn'], ['set-graticule', 'graticule'], ['set-terminator', 'terminator'],
       ['set-auto-focus', 'autoFocus'], ['set-sound', 'sound'], ['set-callouts', 'callouts'],
-      ['set-bgm', 'bgm'], ['set-intro', 'intro'], ['set-ui-fade', 'uiFade']
+      ['set-bgm', 'bgm'], ['set-tick', 'tickSound'], ['set-intro', 'intro'], ['set-ui-fade', 'uiFade']
     ];
     checks.forEach(function (entry) {
       var el = $(entry[0]);
