@@ -12,7 +12,8 @@
 | バージョン | リリース日 | 公開URL |
 |---|---|---|
 | Canary | main の最新（随時更新） | [開く](https://sharkpp.github.io/midnight-globe/canary/) |
-| latest（v1.5.0） | 2026-12-14 | [開く](https://sharkpp.github.io/midnight-globe/latest/) |
+| latest（v1.6.0） | 2026-12-28 | [開く](https://sharkpp.github.io/midnight-globe/latest/) |
+| v1.6.0 | 2026-12-28 | [開く](https://sharkpp.github.io/midnight-globe/v1.6.0/) |
 | v1.5.0 | 2026-12-14 | [開く](https://sharkpp.github.io/midnight-globe/v1.5.0/) |
 <!-- versions:end -->
 
