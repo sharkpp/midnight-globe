@@ -521,3 +521,6 @@ body[data-device="touch"] #zoom-value {
 #zoom-controls { flex-direction: row; align-items: flex-start; }
 .tool-buttons { flex-direction: row; }
 .tz-nav { flex-direction: column; }
+
+#settings-button { display: flex; align-items: center; justify-content: center; }
+#settings-button svg { width: 24px; height: 24px; }
